@@ -105,6 +105,19 @@ proves local rendering/muxing only. Before relying on a new environment, check a
 complete real Edge-TTS run, resume/error handling and a private upload on a test
 YouTube channel yourself.
 
+For a quick smoke check of core imports, Chinese numerals, chapter detection and
+chunking, run from the repository root:
+
+```bash
+python verify.py
+```
+
+Exit code `0` means the configured smoke checks reported success; `1` means a
+check reported failure or raised a caught exception. These checks do not
+establish complete application validation or external TTS/YouTube parity; only
+the Chinese-numeral check's failure signal has been corrected, so other checks
+may still report success without validating their output.
+
 ## Troubleshooting
 
 - **Missing frontend:** run `npm --prefix frontend ci` and `npm --prefix frontend run build`, or use the Vite development server.
