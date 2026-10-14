@@ -1,0 +1,294 @@
+{
+  "schema_version": 1,
+  "metric": "job_duration_seconds",
+  "data_kind": "synthetic",
+  "cohort": {
+    "workflow": "Web / Core CI",
+    "job": "Python Core + FastAPI (3.11)",
+    "runner": "ubuntu-24.04",
+    "event": "pull_request",
+    "runtime": "Python 3.11"
+  },
+  "notes": [
+    "SYNTHETIC EXERCISE ONLY; no measured production timings.",
+    "Arbitrary baseline centred at 220s. Thirty synthetic points are not thirty independent real runs."
+  ],
+  "baseline": [
+    {
+      "id": "synthetic-baseline-0",
+      "duration_seconds": 200,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-1",
+      "duration_seconds": 210,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-2",
+      "duration_seconds": 220,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-3",
+      "duration_seconds": 230,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-4",
+      "duration_seconds": 240,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-5",
+      "duration_seconds": 200,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-6",
+      "duration_seconds": 210,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-7",
+      "duration_seconds": 220,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-8",
+      "duration_seconds": 230,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-9",
+      "duration_seconds": 240,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-10",
+      "duration_seconds": 200,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-11",
+      "duration_seconds": 210,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-12",
+      "duration_seconds": 220,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-13",
+      "duration_seconds": 230,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-14",
+      "duration_seconds": 240,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-15",
+      "duration_seconds": 200,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-16",
+      "duration_seconds": 210,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-17",
+      "duration_seconds": 220,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-18",
+      "duration_seconds": 230,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-19",
+      "duration_seconds": 240,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-20",
+      "duration_seconds": 200,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-21",
+      "duration_seconds": 210,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-22",
+      "duration_seconds": 220,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-23",
+      "duration_seconds": 230,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-24",
+      "duration_seconds": 240,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-25",
+      "duration_seconds": 200,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-26",
+      "duration_seconds": 210,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-27",
+      "duration_seconds": 220,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-28",
+      "duration_seconds": 230,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-29",
+      "duration_seconds": 240,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    }
+  ],
+  "observations": [
+    {
+      "id": "synthetic-observation-0",
+      "duration_seconds": 220,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic",
+      "scenario": "normal_then_spike"
+    },
+    {
+      "id": "synthetic-observation-1",
+      "duration_seconds": 240,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic",
+      "scenario": "normal_then_spike"
+    },
+    {
+      "id": "synthetic-observation-2",
+      "duration_seconds": 250,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic",
+      "scenario": "normal_then_spike"
+    },
+    {
+      "id": "synthetic-observation-3",
+      "duration_seconds": 270,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic",
+      "scenario": "normal_then_spike"
+    },
+    {
+      "id": "synthetic-observation-4",
+      "duration_seconds": 221,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic",
+      "scenario": "gradual_drift"
+    },
+    {
+      "id": "synthetic-observation-5",
+      "duration_seconds": 235,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic",
+      "scenario": "gradual_drift"
+    },
+    {
+      "id": "synthetic-observation-6",
+      "duration_seconds": 250,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic",
+      "scenario": "gradual_drift"
+    },
+    {
+      "id": "synthetic-observation-7",
+      "duration_seconds": 270,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic",
+      "scenario": "gradual_drift"
+    }
+  ]
+}

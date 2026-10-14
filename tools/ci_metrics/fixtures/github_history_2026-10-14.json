@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "metric": "job_duration_seconds",
+  "data_kind": "real_github",
+  "cohort": {
+    "workflow": "Web / Core CI",
+    "job": "Python Core + FastAPI (3.11)",
+    "runner": "ubuntu-24.04",
+    "event": "pull_request",
+    "runtime": "Python 3.11"
+  },
+  "notes": [
+    "Observed GitHub metadata, 2026-10-14; not enough data for production limits.",
+    "Latest attempt per run; durations use completed_at minus started_at, not run updated_at.",
+    "No cross-job/runtime/workflow pooling. Skipped jobs can have zero/negative timestamp differences and are excluded."
+  ],
+  "baseline": [
+    {
+      "id": "38522263641:1:115714438791",
+      "duration_seconds": 220,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "github",
+      "run_id": 38522263641,
+      "run_attempt": 1,
+      "job_id": 115714438791,
+      "url": "https://github.com/thienphuc311001/novel-pipeline/actions/runs/38522263641/job/115714438791"
+    }
+  ],
+  "observations": [],
+  "survey": {
+    "requested_limit": 100,
+    "returned_unique_runs": 10,
+    "web_core_runs": 1,
+    "successful_samples_per_web_core_job": 1,
+    "production_baseline_status": "INSUFFICIENT",
+    "excluded_from_selected_cohort": "9 older Eval CI runs; different workflow/job, includes manual exercise failures, retries and configuration changes.",
+    "web_core_jobs": [
+      {
+        "name": "Python Core + FastAPI (3.11)",
+        "seconds": 220
+      },
+      {
+        "name": "Python Core + FastAPI (3.14)",
+        "seconds": 189
+      },
+      {
+        "name": "React tests + production build (Node 22)",
+        "seconds": 14
+      }
+    ],
+    "historical_validate_dry_run": [
+      {
+        "run_id": 38390136841,
+        "attempt": 2,
+        "conclusion": "failure",
+        "seconds": 25
+      },
+      {
+        "run_id": 38393094970,
+        "attempt": 1,
+        "conclusion": "success",
+        "seconds": 54
+      },
+      {
+        "run_id": 38402034683,
+        "attempt": 1,
+        "conclusion": "success",
+        "seconds": 35
+      },
+      {
+        "run_id": 38438027803,
+        "attempt": 1,
+        "conclusion": "success",
+        "seconds": 37
+      }
+    ],
+    "legacy_validate_dry_run_successful_samples": 3
+  }
+}

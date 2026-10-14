@@ -1,0 +1,294 @@
+{
+  "schema_version": 1,
+  "metric": "job_duration_seconds",
+  "data_kind": "mixed_retrospective",
+  "cohort": {
+    "workflow": "Agent Eval - Lesson 9",
+    "job": "Validate / Dry-run (no model)",
+    "runner": "ubuntu-24.04",
+    "event": "pull_request",
+    "runtime": "system Python; Claude CLI 2.1.296 offline probes"
+  },
+  "notes": [
+    "MIXED RETROSPECTIVE EXERCISE ONLY: synthetic reference, two real historic job durations.",
+    "Baseline centre 54s was intentionally chosen from the successful fix run for this illustration; this is look-ahead, not live predictive validation.",
+    "The two observed durations/conclusions are real; sigma and anomaly classification are simulated. Do not reopen the resolved AppArmor incident."
+  ],
+  "baseline": [
+    {
+      "id": "synthetic-baseline-0",
+      "duration_seconds": 48,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-1",
+      "duration_seconds": 51,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-2",
+      "duration_seconds": 54,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-3",
+      "duration_seconds": 57,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-4",
+      "duration_seconds": 60,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-5",
+      "duration_seconds": 48,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-6",
+      "duration_seconds": 51,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-7",
+      "duration_seconds": 54,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-8",
+      "duration_seconds": 57,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-9",
+      "duration_seconds": 60,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-10",
+      "duration_seconds": 48,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-11",
+      "duration_seconds": 51,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-12",
+      "duration_seconds": 54,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-13",
+      "duration_seconds": 57,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-14",
+      "duration_seconds": 60,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-15",
+      "duration_seconds": 48,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-16",
+      "duration_seconds": 51,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-17",
+      "duration_seconds": 54,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-18",
+      "duration_seconds": 57,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-19",
+      "duration_seconds": 60,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-20",
+      "duration_seconds": 48,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-21",
+      "duration_seconds": 51,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-22",
+      "duration_seconds": 54,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-23",
+      "duration_seconds": 57,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-24",
+      "duration_seconds": 60,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-25",
+      "duration_seconds": 48,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-26",
+      "duration_seconds": 51,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-27",
+      "duration_seconds": 54,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-28",
+      "duration_seconds": 57,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    },
+    {
+      "id": "synthetic-baseline-29",
+      "duration_seconds": 60,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "synthetic"
+    }
+  ],
+  "observations": [
+    {
+      "id": "38390136841:2:115277340883",
+      "duration_seconds": 25,
+      "status": "completed",
+      "conclusion": "failure",
+      "source": "github",
+      "run_id": 38390136841,
+      "run_attempt": 2,
+      "job_id": 115277340883,
+      "head_sha": "440b4d352f788d0d9ce513f9a0931a35e7046860",
+      "url": "https://github.com/thienphuc311001/novel-pipeline/actions/runs/38390136841"
+    },
+    {
+      "id": "38393094970:1:115281461612",
+      "duration_seconds": 54,
+      "status": "completed",
+      "conclusion": "success",
+      "source": "github",
+      "run_id": 38393094970,
+      "run_attempt": 1,
+      "job_id": 115281461612,
+      "head_sha": "36a1dd71685f19d70bb9a7f81b32d5c271f45333",
+      "url": "https://github.com/thienphuc311001/novel-pipeline/actions/runs/38393094970"
+    }
+  ],
+  "evidence": {
+    "failed": {
+      "report_artifact_id": 11808808931,
+      "stage": "SANDBOX",
+      "failure_code": "SANDBOX_LAUNCH_FAILED",
+      "sandbox_operation": "loopback",
+      "sandbox_exit": 1,
+      "runner_exit": 2,
+      "model_invocation_attempted": false,
+      "contract_valid": false
+    },
+    "fixed": {
+      "stage": "DRY_RUN_COMPLETE",
+      "runner_exit": 0,
+      "dry_run_pass": true,
+      "verdict": "NOT_RUN",
+      "model_invocation_attempted": false,
+      "contract_valid": true
+    },
+    "diff": {
+      "from": "440b4d352f788d0d9ce513f9a0931a35e7046860",
+      "to": "36a1dd71685f19d70bb9a7f81b32d5c271f45333",
+      "changed_files": [
+        ".github/workflows/agent-eval.yml"
+      ],
+      "changes": [
+        "Install apparmor-profiles",
+        "Install /usr/share/apparmor/extra-profiles/bwrap-userns-restrict under /etc/apparmor.d",
+        "Load the profile explicitly"
+      ],
+      "url": "https://github.com/thienphuc311001/novel-pipeline/commit/36a1dd71685f19d70bb9a7f81b32d5c271f45333"
+    },
+    "confidence": {
+      "observed_sandbox_launch_failure": "high",
+      "apparmor_profile_cause": "strong inference from workflow-only fix and following success; no raw stderr/kernel audit captured"
+    },
+    "already_resolved": true,
+    "claude_simulation": "Role simulation authored by Codex; no Claude API/CLI model invoked."
+  }
+}
