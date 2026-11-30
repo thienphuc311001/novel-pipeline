@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import shutil
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -157,6 +158,36 @@ class SessionStore:
         if len(document.chapter_groups) != 1:
             return ""
         return document.chapter_groups[0].source_sha256
+
+    def delete(self, session_id):
+        """Remove ``<root>/<story>/<session>/`` entirely, then the story folder if it is empty.
+
+        Only a real (non-symlink) folder inside the library that holds this session's own
+        session.json is removed; the owner's original input file lives elsewhere and stays.
+        """
+        path = self._path(session_id)
+        folder = path.parent
+        try:
+            root = self.root.resolve(strict=True)
+            if (not self.root.is_absolute() or folder.is_symlink() or folder.parent.is_symlink()
+                    or not path.is_file() or path.is_symlink()):
+                raise SessionError("Không tìm thấy phiên làm việc này trong thư viện.")
+            resolved = folder.resolve(strict=True)
+            if resolved.parent.parent != root:
+                raise SessionError("Thư mục phiên nằm ngoài thư viện; không xóa.")
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if payload.get("id") != session_id:
+                raise SessionError("Tệp session.json không thuộc phiên này; không xóa.")
+            shutil.rmtree(resolved)
+            try:
+                resolved.parent.rmdir()  # the story folder, only when no other session remains
+            except OSError:
+                pass
+        except SessionError:
+            raise
+        except (OSError, ValueError) as error:
+            raise SessionError(f"Không xóa được phiên làm việc: {error}") from error
+        return resolved
 
     def list_sessions(self):
         result = []

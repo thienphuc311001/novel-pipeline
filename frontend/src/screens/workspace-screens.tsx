@@ -199,6 +199,9 @@ export function SessionsScreen({ w }: { w: Workspace }) {
                   {current ? <span className="badge">Đang mở</span> : (
                     <Confirm label="Mở" title={`Mở ${session.name}?`} description="Phiên hiện tại được lưu trước khi chuyển." disabled={w.busy} onConfirm={() => void w.open(session.id)} />
                   )}
+                  <Confirm variant="ghost" label="Xóa" title={`Xóa ${session.name}?`}
+                    description={`Xóa vĩnh viễn thư mục ${session.folder} (video, âm thanh, thumbnail, bản sao truyện và session.json). Không thể hoàn tác. File truyện gốc bạn đã chọn không bị xóa.`}
+                    disabled={w.busy} onConfirm={() => void w.remove(session.id)} />
                 </li>
               );
             })}

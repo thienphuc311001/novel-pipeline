@@ -90,6 +90,11 @@ def normalize_document(document: PipelineDocument, settings: Settings):
 class PipelineService:
     """One workspace. Callers serialize mutation and publish completed snapshots."""
 
+    # make_video re-runs TTS for chunks that still failed (network/service errors are
+    # usually transient) before pausing for a manual fix; finished chunks are reused.
+    TTS_AUTO_RETRIES = 3
+    TTS_RETRY_DELAY_SECONDS = 5.0
+
     def __init__(self, settings=None, document=None):
         self.settings = settings if settings is not None else Settings.load()
         self.document = document if document is not None else PipelineDocument()
@@ -247,6 +252,16 @@ class PipelineService:
         self.document, self.ui_state, self.session_id = document, ui, session_id
         self._chapter_cache = (None, None)
         return self.snapshot()
+
+    def delete_session(self, session_id):
+        """Delete a session and its whole library folder (media, source copy, session.json)."""
+        current = session_id == self.session_id
+        folder = self.sessions.delete(session_id)
+        if current:
+            # Never save the deleted session back: start a blank workspace instead.
+            self.document, self.ui_state, self.session_id = PipelineDocument(), {}, None
+            self._chapter_cache = (None, None)
+        return {"deleted": str(folder), "current": current}
 
     def new_session(self):
         if self.document.original_input_text or self.document.chapter_groups:
@@ -412,6 +427,18 @@ class PipelineService:
                 progress(1, 1, f"{step}/4 {label}: đã có, bỏ qua")
                 continue
             outcome = run(step, label, action, extra)
+            attempt = 0
+            while (action == "tts" and not outcome.get("cancelled") and outcome.get("status") != "completed"
+                   and attempt < self.TTS_AUTO_RETRIES and story_unit(self.document).state.get("failures")):
+                attempt += 1
+                count = len(story_unit(self.document).state.get("failures") or [])
+                delay = max(0.0, float(self.TTS_RETRY_DELAY_SECONDS))
+                progress(0, 1, f"{step}/4 {label}: còn {count} đoạn lỗi, tự thử lại lần "
+                               f"{attempt}/{self.TTS_AUTO_RETRIES} sau {delay:g} giây…")
+                if cancel_event.wait(delay):
+                    outcome = {"cancelled": True}
+                    break
+                outcome = run(step, label, action, extra)
             if outcome.get("cancelled"):
                 self.save_session()
                 return {"cancelled": True, "session_id": sid}

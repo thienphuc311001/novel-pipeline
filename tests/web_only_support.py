@@ -141,6 +141,10 @@ class WebWorkspaceMixin:
                                               "NOVEL_PIPELINE_LIBRARY_DIR": str(self.library)})
         environment.start()
         self.addCleanup(environment.stop)
+        from pipeline.service import PipelineService
+        no_wait = patch.object(PipelineService, "TTS_RETRY_DELAY_SECONDS", 0)
+        no_wait.start()
+        self.addCleanup(no_wait.stop)
         if settings is None:
             settings = Settings.load()
             for name, value in self.settings_overrides.items():

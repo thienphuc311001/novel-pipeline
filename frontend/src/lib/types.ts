@@ -180,7 +180,12 @@ export interface Workspace {
   notice: string;
   dismissNotice: () => void;
   connection: "connecting" | "connected" | "reconnecting";
-  run: (action: string, options?: JsonObject) => Promise<Job | undefined>;
+  /** `then` starts automatically once this job ends with its work done (e.g. edit_chunk → make_video). */
+  run: (
+    action: string,
+    options?: JsonObject,
+    then?: { action: string; options: JsonObject },
+  ) => Promise<Job | undefined>;
   perform: <T>(
     operation: () => Promise<T>,
     success?: string,
@@ -188,4 +193,5 @@ export interface Workspace {
   refresh: () => Promise<void>;
   save: () => Promise<void>;
   open: (id?: string) => Promise<void>;
+  remove: (id: string) => Promise<void>;
 }
