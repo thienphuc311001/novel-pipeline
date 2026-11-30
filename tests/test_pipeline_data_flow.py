@@ -97,7 +97,7 @@ class PipelineDataFlowTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertTrue(state["stages"]["normalize"]["ok"])
         self.assertIn("修炼者", state["text"])
         self.assertIn("修炼者", self.service.document.require_grouping_input())
-        self.assertFalse(state["grouping"].get("error"))
+        self.assertFalse(state["story"]["chapters"].get("error"))
 
 
 if __name__ == "__main__":

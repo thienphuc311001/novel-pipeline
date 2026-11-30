@@ -21,5 +21,14 @@ def _isolate_user_config() -> None:
     os.environ["NOVEL_PIPELINE_CONFIG_DIR"] = str(directory)
 
 
+def _isolate_library() -> None:
+    """Keep every test run off the owner's real story library (``/mnt/Kingston/...``)."""
+    if os.environ.get("NOVEL_PIPELINE_LIBRARY_DIR"):
+        return
+    directory = Path(tempfile.mkdtemp(prefix="novel-pipeline-v2-library-"))
+    os.environ["NOVEL_PIPELINE_LIBRARY_DIR"] = str(directory)
+
+
 _isolate_user_config()
+_isolate_library()
 

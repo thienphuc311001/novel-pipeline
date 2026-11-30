@@ -76,9 +76,6 @@ class ControlledService:
         self.session_id = None
         return self.snapshot()
 
-    def preview_grouping(self, size):
-        return {"groups": [], "size": size}
-
 
 class JobManagerTests(unittest.TestCase):
     def setUp(self):
@@ -140,9 +137,8 @@ class JobManagerTests(unittest.TestCase):
             lambda: self.manager.submit("normalize", {}),
             lambda: self.manager.update_settings({}),
             lambda: self.manager.save_session({}),
-            lambda: self.manager.open_session("a" * 32),
+            lambda: self.manager.open_session("bac_tong/BT01-03"),
             self.manager.new_session,
-            lambda: self.manager.preview_grouping(20),
         ]
         for operation in operations:
             with self.subTest(operation=operation), self.assertRaises(BusyError):

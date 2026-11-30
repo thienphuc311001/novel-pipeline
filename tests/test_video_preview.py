@@ -203,12 +203,12 @@ class WebPreviewRegressionTests(WebWorkspaceMixin, unittest.TestCase):
     def setUp(self):
         self.start_workspace()
         self.import_story()
-        self.group_id = self.group_story(1)[0]
-        self.media_ready([self.group_id])
+        self.group_id = [self.unit_story().group_id][0]
+        self.media_ready()
         self.cover, self.qr = self.page_inputs()
 
     def preview(self, **images):
-        options = {"group_id": self.group_id, "cover_image": self.cover, "qr_image": self.qr, **images}
+        options = {"cover_image": self.cover, "qr_image": self.qr, **images}
         return self.run_job("preview", options, expect=None)
 
     def test_prepared_preview_renders_real_full_frame(self):

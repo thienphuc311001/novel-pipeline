@@ -7,33 +7,35 @@ import zipfile
 from dataclasses import asdict
 from pathlib import Path
 from threading import Event
-from typing import Callable, Sequence
+from typing import Callable
 
 from chapters import NormalizeOptions, build_patterns, detect_headers_in_text, normalize_chapters
 from config.settings import Settings
 from media.artifacts import atomic_write_text, require_artifact_root, slugify_job_name
-from media.groups import (
-    GROUPING_METHOD_DETECTED, GROUPING_METHOD_NUMERIC, analyze_grouping,
-    delete_group, preview_groups, write_groups,
-)
+from media.artifacts import sha256_text
+from media.groups import chapter_summary, write_single_unit
 from pipeline.document import PipelineDocument, PipelineStateError, StageKey
+from pipeline.library import (
+    LibraryError, library_root, require_library_dir, session_dir, session_id as story_session_id,
+    session_name as story_session_name,
+)
 from pipeline.loader import insert_missing_headers, load_paths
 from pipeline.sessions import SessionStore, missing_artifacts
 
 # Match desktop sessions: account configuration and preferences stay global.
 GLOBAL_SETTINGS = {
     "youtube_client_secrets_path", "title_history", "youtube_title_tags", "window_geometry",
-    "font_size", "max_log_lines", "last_input_dir",
+    "font_size", "max_log_lines", "last_input_dir", "library_dir", "last_thumbnail_image", "last_cover_image",
+    "qr_image_path",
 }
 
 
-def load_document(paths: Sequence[str], settings: Settings, *, sort_mode: str = "natural"):
-    """Load the same ordered, decoded input used by the desktop window."""
-    if not paths:
-        raise PipelineStateError("Select at least one TXT or ZIP input.")
-    if sort_mode not in {"natural", "selection", "name"}:
-        raise ValueError("Unknown input ordering.")
-    result = load_paths(paths, chain=settings.encoding_chain, sort_mode=sort_mode)
+def load_document(path: str, settings: Settings):
+    """Load one TXT file or one ZIP archive (its entries in natural order)."""
+    if not isinstance(path, str) or not path.strip():
+        raise PipelineStateError("Select one TXT or ZIP input.")
+    paths = [path]
+    result = load_paths(paths, chain=settings.encoding_chain, sort_mode="natural")
     if settings.auto_insert_headers:
         patterns = build_patterns(settings)
 
@@ -91,33 +93,42 @@ class PipelineService:
     def __init__(self, settings=None, document=None):
         self.settings = settings if settings is not None else Settings.load()
         self.document = document if document is not None else PipelineDocument()
-        self.sessions = SessionStore()
         self.session_id = None
         self.ui_state = {}
+        self._chapter_cache = (None, None)
 
-    def preview_grouping(self, size=20):
-        text, source = self.document.grouping_input_text()
-        empty = {
-            "headings": [], "groups": [], "warnings": [], "requires_numeric_boundaries": False,
-            "numeric_available": False, "confirmation_fingerprint": "", "source": source,
-        }
+    @property
+    def sessions(self):
+        # Follows library_dir edits; an unmounted drive simply lists nothing.
+        return SessionStore(library_root(self.settings))
+
+    def chapters(self):
+        """Chapter range and confirmation facts for the loaded story, cached per text."""
+        text, _ = self.document.grouping_input_text()
         if not text:
-            return empty
+            return None
+        key = (self.document.normalized_revision, len(text), hash(text))
+        if self._chapter_cache[0] != key:
+            try:
+                value = chapter_summary(text, self.settings)
+            except (PipelineStateError, ValueError) as error:
+                value = {"error": str(error), "first": None, "last": None, "count": 0, "expected_count": 0,
+                         "requires_confirmation": False, "missing": [], "gap_detail": "", "warnings": [],
+                         "fingerprint": ""}
+            self._chapter_cache = (key, value)
+        return dict(self._chapter_cache[1])
+
+    def library_status(self):
+        root = library_root(self.settings)
         try:
-            analysis = analyze_grouping(text, self.settings, size)
-            method = GROUPING_METHOD_NUMERIC if analysis.requires_numeric_boundaries else GROUPING_METHOD_DETECTED
-            groups = []
-            if not analysis.numeric_unavailable_reason:
-                _, groups, _ = preview_groups(text, self.settings, size, method=method)
-            return {
-                **empty, "headings": [asdict(row) for row in analysis.headings], "groups": groups,
-                "warnings": analysis.diagnostics, "requires_numeric_boundaries": analysis.requires_numeric_boundaries,
-                "numeric_available": bool(analysis.numeric_groups),
-                "confirmation_fingerprint": analysis.numeric_identity_fingerprint,
-                "error": analysis.numeric_unavailable_reason,
-            }
-        except (PipelineStateError, ValueError) as error:
-            return {**empty, "error": str(error)}
+            return {"path": str(require_library_dir(self.settings)), "ok": True, "error": ""}
+        except LibraryError as error:
+            return {"path": str(root), "ok": False, "error": str(error)}
+
+    def suggested_title(self):
+        if self.document.job_title and self.session_id:
+            return self.document.job_title
+        return self.settings.title_history[0] if self.settings.title_history else self.document.job_title
 
     def snapshot(self):
         document = self.document
@@ -139,7 +150,7 @@ class PipelineService:
                 # Invalid saved recovery state is visible, never implicitly trusted.
                 row["state"]["youtube"] = {"status": "Invalid", "error": "Invalid saved upload state."}
             groups.append(row)
-        size = self.ui_state.get("web_group_size", document.grouping_config.get("chapters_per_group", 20))
+        chapters = self.chapters()
         return {
             "title": document.job_title, "source_path": document.source_path,
             "input_directory": document.input_directory,
@@ -152,7 +163,10 @@ class PipelineService:
             "sources": [row.to_dict() for row in document.source_files], "groups": groups,
             "stages": {key: value.to_dict() for key, value in document.stage_status.items()},
             "diagnostics": [row.to_dict() for row in document.diagnostics],
-            "grouping": self.preview_grouping(size), "outputs": self.output_files(),
+            "story": {"chapters": chapters, "suggested_title": self.suggested_title(),
+                      "library": self.library_status(),
+                      "session_name": self.session_id.split("/", 1)[1] if self.session_id else None},
+            "outputs": self.output_files(),
             "session_id": self.session_id, "ui_state": dict(self.ui_state),
             "missing_artifacts": missing_artifacts(document),
         }
@@ -212,6 +226,9 @@ class PipelineService:
     def save_session(self, ui=None):
         if ui is not None:
             self.ui_state = dict(ui)
+        if self.session_id is None:
+            # A session exists on disk only once make_video names it (spec §2.4).
+            return None
         values = {key: value for key, value in self.settings.to_dict().items() if key not in GLOBAL_SETTINGS}
         self.session_id = self.sessions.save(self.document, values, self.ui_state, self.session_id)
         return self.session_id
@@ -239,9 +256,11 @@ class PipelineService:
         if cancel_event.is_set():
             return {"cancelled": True}
         progress(0, 1, action)
-        if action == "import":
-            document, loaded = load_document(options.get("paths", []), self.settings,
-                                             sort_mode=options.get("sort_mode", "natural"))
+        if action in {"import", "load"}:
+            paths = [options["path"]] if action == "load" else options.get("paths", [])
+            if not isinstance(paths, list) or len(paths) != 1:
+                raise PipelineStateError("Chỉ chọn đúng một file bản thảo (TXT hoặc ZIP).")
+            document, loaded = load_document(paths[0], self.settings)
             if not document.original_input_text:
                 details = "; ".join(row.message for row in loaded.diagnostics)
                 raise PipelineStateError("No readable text in selected inputs." + (" " + details if details else ""))
@@ -253,6 +272,19 @@ class PipelineService:
             self.settings.last_input_dir = document.input_directory
             self.settings.save(getattr(self.settings, "_loaded_config_path", None))
             result = {"summary": loaded.summary()}
+            if action == "load":
+                if cancel_event.is_set():
+                    return {"cancelled": True}
+                progress(0, 1, "Đang chuẩn hóa và nhận diện chương…")
+                normalize_document(self.document, self.settings)
+                chapters = self.chapters()
+                if chapters is None:
+                    raise PipelineStateError("File không có nội dung đọc được sau khi chuẩn hóa.")
+                if chapters.get("error") and chapters.get("first") is None:
+                    raise PipelineStateError(chapters["error"])
+                result.update(chapters=chapters, suggested_title=self.suggested_title())
+        elif action == "make_video":
+            result = self._make_video(options, cancel_event, progress)
         elif action == "normalize":
             report = normalize_document(self.document, self.settings)
             result = {"report": report.to_dict()}
@@ -266,22 +298,6 @@ class PipelineService:
             from pipeline.document import derive_chapters_from_text
             self.document.chapters = derive_chapters_from_text(text, build_patterns(self.settings))
             result = {"revision": self.document.normalized_revision}
-        elif action == "group":
-            size = options.get("size", 20)
-            groups = write_groups(
-                self.document, self.settings, options.get("title", self.document.job_title), size,
-                method=options.get("method", GROUPING_METHOD_DETECTED),
-                confirmation_fingerprint=options.get("confirmation_fingerprint", ""),
-            )
-            self.ui_state["web_group_size"] = size
-            self.document.stage(StageKey.CLEAN_CHUNK).touch("Current text", f"{len(groups)} groups")
-            title = self.document.job_title
-            self.settings.title_history = [title, *[item for item in self.settings.title_history if item != title]]
-            self.settings.save(getattr(self.settings, "_loaded_config_path", None))
-            result = {"group_ids": [group.group_id for group in groups]}
-        elif action == "delete_group":
-            delete_group(self.document, options.get("group_id", ""))
-            result = {}
         elif action == "export":
             result = self._export(options.get("format", "txt"))
         else:
@@ -296,8 +312,131 @@ class PipelineService:
                 if path not in outputs:
                     outputs.append(path)
         if not result.get("cancelled"):
-            progress(1, 1, "Đã hoàn thành" if result.get("status") != "partial" else "Một số nhóm thất bại")
+            progress(1, 1, "Đã hoàn thành" if result.get("status") not in {"partial", "tts_incomplete"}
+                     else "Còn đoạn TTS lỗi")
         return result
+
+    def _remember(self, title, options):
+        self.settings.title_history = [title, *[item for item in self.settings.title_history if item != title]]
+        if not options:
+            self.settings.save(getattr(self.settings, "_loaded_config_path", None))
+            return
+        self.settings.last_thumbnail_image = options["thumbnail_image"]
+        self.settings.last_cover_image = options["cover_image"]
+        self.settings.qr_image_path = options["qr_image"]
+        self.settings.save(getattr(self.settings, "_loaded_config_path", None))
+
+    def _make_video(self, options, cancel_event, progress):
+        """Whole story → one MP4 in the library; every step resumes (spec §3)."""
+        title = str(options.get("title", "")).strip()
+        if not title:
+            raise PipelineStateError("Nhập tên truyện.")
+        images = {}
+        for name, label in (("thumbnail_image", "thumbnail"), ("cover_image", "ảnh bìa"), ("qr_image", "ảnh QR")):
+            value = str(options.get(name, "")).strip()
+            if not value or not Path(value).expanduser().is_file():
+                raise PipelineStateError(f"Chọn {label} (không tìm thấy file `{value}`).")
+            images[name] = str(Path(value).expanduser().resolve())
+        unit, folder, sid = self._prepare_unit(title, options.get("confirmation_fingerprint", ""), images)
+        return self._run_media(unit, folder, sid, images, cancel_event, progress)
+
+    def _prepare_unit(self, title, confirmation_fingerprint="", images=None):
+        """Name the session, check the library and write the story's one media unit."""
+        text = self.document.require_grouping_input()
+        chapters = chapter_summary(text, self.settings)
+        if chapters["requires_confirmation"] and confirmation_fingerprint != chapters["fingerprint"]:
+            raise PipelineStateError(
+                "Số chương bị hổng; hãy kiểm tra và xác nhận chia theo số chương trước khi tạo video.")
+        # 1. Library and naming: nothing is written before the drive is confirmed.
+        root = require_library_dir(self.settings)
+        sid = story_session_id(title, chapters["first"], chapters["last"])
+        name = story_session_name(title, chapters["first"], chapters["last"])
+        folder = session_dir(root, title, chapters["first"], chapters["last"])
+        store = SessionStore(root)
+        stored = store.source_sha256(sid)
+        if stored is not None and stored != sha256_text(text):
+            raise PipelineStateError(f"Đã có phiên {name} với nội dung khác. Muốn tạo lại thì xóa thư mục `{folder}`.")
+        self._remember(title, images)
+        # 2–3. The one internal media unit lives directly in the session folder.
+        folder.mkdir(parents=True, exist_ok=True)
+        self._copy_source(folder)
+        unit = write_single_unit(self.document, self.settings, title, folder, name,
+                                 confirmation_fingerprint=confirmation_fingerprint)
+        self.document.stage(StageKey.CLEAN_CHUNK).touch("Current text", "1 video")
+        self.session_id = sid
+        self.save_session()
+        return unit, folder, sid
+
+    def _run_media(self, unit, folder, sid, images, cancel_event, progress):
+        from pipeline.media_service import execute_media, story_unit
+
+        def finished(status, **extra):
+            self.save_session()
+            return {"status": status, "session_id": sid, "folder": str(folder), **extra}
+
+        def run(step, label, action, extra=None):
+            if cancel_event.is_set():
+                return {"cancelled": True}
+            def report(done, total, message):
+                message = str(message).split(": ", 1)[-1]
+                progress(done, total, f"{step}/4 {label}: {message}")
+            progress(0, 1, f"{step}/4 {label}…")
+            outcome = execute_media(action, self.document, self.settings, dict(extra or {}),
+                                    cancel_event=cancel_event, progress=report)
+            self.save_session()
+            return outcome
+
+        def error_of(outcome):
+            row = (outcome.get("groups") or [{}])[0]
+            return row.get("error") or outcome.get("error") or "Bước này chưa hoàn thành."
+
+        video = Path(unit.output_dir) / f"{unit.slug}.mp4"
+        if self._recorded(unit, "video") and video.is_file():
+            return finished("skipped", video_path=str(video))
+        steps = [(1, "Chuẩn bị TTS", "prepare", None, False),
+                 (2, "Thumbnail", "thumbnail", {"image_path": images["thumbnail_image"]},
+                  self._recorded(unit, "thumbnail") and unit.state.get("thumbnail_source") == images["thumbnail_image"]),
+                 (3, "Âm thanh", "tts", None,
+                  unit.state.get("tts_status") == "Completed" and self._recorded(unit, "audiobook")),
+                 (4, "Video", "video", {"cover_image": images["cover_image"], "qr_image": images["qr_image"]}, False)]
+        for step, label, action, extra, done in steps:
+            if done:
+                progress(1, 1, f"{step}/4 {label}: đã có, bỏ qua")
+                continue
+            outcome = run(step, label, action, extra)
+            if outcome.get("cancelled"):
+                self.save_session()
+                return {"cancelled": True, "session_id": sid}
+            if outcome.get("status") != "completed":
+                unit = story_unit(self.document)
+                if action == "tts":
+                    return finished("tts_incomplete", error=error_of(outcome),
+                                    failures=unit.state.get("failures", []))
+                return finished("failed", error=f"{label}: {error_of(outcome)}")
+            unit = story_unit(self.document)
+        return finished("completed", video_path=str(video))
+
+    @staticmethod
+    def _recorded(unit, kind):
+        row = unit.state.get(kind)
+        if not isinstance(row, dict) or not row.get("path"):
+            return False
+        current = PipelineDocument._fingerprint_file(row["path"])
+        return bool(current) and current == row.get("fingerprint")
+
+    def _copy_source(self, folder):
+        """Keep the owner's original file with the session (uploads are only staged)."""
+        import shutil
+        source = Path(self.document.source_path or "")
+        if not source.is_file():
+            return
+        target = Path(folder) / "source" / source.name
+        if target.is_file() and target.stat().st_size == source.stat().st_size:
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(f".{target.name}.part")
+        shutil.copyfile(source, partial)
+        partial.replace(target)
 
     def _export(self, format):
         text = self.document.require_grouping_input()

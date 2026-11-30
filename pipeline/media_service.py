@@ -24,7 +24,6 @@ MEDIA_ACTIONS = {
     "preview", "youtube_connect", "youtube_disconnect", "upload",
     "youtube_metadata", "youtube_retry_thumbnail", "youtube_retry_playlist",
 }
-_BATCH_ACTIONS = {"prepare", "thumbnail", "tts", "merge_partial", "video", "upload"}
 _YOUTUBE_ACTIONS = {action for action in MEDIA_ACTIONS if action.startswith("youtube_")} | {"upload"}
 _FATAL_VIDEO_ERRORS = (
     "no space left on device", "permission denied", "read-only file system",
@@ -58,20 +57,13 @@ def _is_cancelled_error(error, cancel_event):
     )
 
 
-def _selected_groups(document, options, *, single=False):
-    ids = [options.get("group_id")] if single else options.get("group_ids")
-    if (not isinstance(ids, list) or not ids or
-            any(not isinstance(value, str) or not value for value in ids)):
-        raise PipelineStateError("Chọn ít nhất một nhóm chương hợp lệ.")
-    if len(set(ids)) != len(ids):
-        raise PipelineStateError("Danh sách nhóm chương không được trùng lặp.")
-    # Validate membership up front, not every artifact: a broken first group's
-    # files must not prevent later selected groups from being processed.
+def story_unit(document):
+    """The story's only media unit; sessions with several groups are unsupported."""
     document.require_chapter_groups(validate_files=False)
-    groups = {group.group_id: group for group in document.chapter_groups}
-    if any(value not in groups for value in ids):
-        raise PipelineStateError("Nhóm chương đã chọn không tồn tại trong phiên này.")
-    return [groups[value] for value in ids]
+    if len(document.chapter_groups) != 1:
+        raise PipelineStateError(
+            "Phiên này được tạo theo kiểu chia nhiều nhóm, không còn được hỗ trợ. Hãy tạo lại từ file bản thảo.")
+    return document.chapter_groups[0]
 
 
 def _processor(document, group, settings, cancel_event, progress):
@@ -404,18 +396,11 @@ def _upload_metadata(group, settings, options):
         row = dict(state.get("metadata") or {})
         row.setdefault("contains_synthetic_media", False)
     else:
-        shared = options.get("metadata", {})
-        per_group = options.get("group_metadata", {})
-        titles = options.get("titles", {})
-        if not all(isinstance(value, dict) for value in (shared, per_group, titles)):
-            raise ValueError("metadata, group_metadata và titles phải là object.")
-        override = per_group.get(group.group_id, {})
-        if not isinstance(override, dict):
-            raise ValueError("Metadata của từng nhóm phải là object.")
-        row = dict(shared, **override)
-        row.setdefault("title", titles.get(group.group_id, f"{group.title} | {group.label}"))
-        if group.group_id in titles and "title" not in override:
-            row["title"] = titles[group.group_id]
+        row = options.get("metadata", {})
+        if not isinstance(row, dict):
+            raise ValueError("metadata phải là object.")
+        row = dict(row)
+        row.setdefault("title", f"{group.title} | {group.label}")
         if "tags" not in row:
             row["tags"] = settings.tags_for_uploaded_title(group.title) or []
     metadata = UploadMetadata(**row)
@@ -505,7 +490,7 @@ def execute_media(action, document, settings, options, *, cancel_event, progress
                 auth.disconnect()
                 return {"account": None, "cancelled": False}
             return {"account": auth.connect(cancel_event=cancel_event), "cancelled": False}
-        groups = _selected_groups(document, options, single=action not in _BATCH_ACTIONS)
+        groups = [story_unit(document)]
         if action == "merge_partial" and options.get("allow_partial") is not True:
             raise PipelineStateError("Xác nhận allow_partial=true để gộp bỏ qua các đoạn thiếu.")
         if action == "preview":

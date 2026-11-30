@@ -1,16 +1,14 @@
-"""Versioned, atomic session snapshots. Media stays in its existing job folder."""
+"""Versioned, atomic session snapshots stored beside each story's media in the library."""
 from __future__ import annotations
 
 import base64
 import json
-import re
-import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from config.settings import config_dir
 from media.artifacts import atomic_write_json
+from pipeline.library import SESSION_FILE, LibraryError, session_path, split_session_id
 from pipeline.document import (
     Chapter, Chunk, Diagnostic, PipelineDocument, SourceFile, StageStatus,
     Step3ArtifactBundle,
@@ -67,25 +65,45 @@ def document_from_dict(data):
     return document
 
 
+def session_status(document):
+    """ready → running → tts_incomplete / video_done, from the story unit's job state."""
+    if len(document.chapter_groups) != 1:
+        return "ready"
+    state = document.chapter_groups[0].state or {}
+    if isinstance(state.get("video"), dict):
+        return "video_done"
+    if state.get("failures") or state.get("tts_status") == "TTS Incomplete":
+        return "tts_incomplete"
+    if state.get("tts_status") or state.get("thumbnail") or state.get("tts_plan_id"):
+        return "running"
+    return "ready"
+
+
 class SessionStore:
-    def __init__(self, root=None):
-        self.root = Path(root) if root is not None else config_dir() / "sessions"
+    """Sessions live in the library: ``<root>/<story_slug>/<session_name>/session.json``."""
+
+    def __init__(self, root):
+        self.root = Path(root)
 
     def _path(self, session_id):
-        if not isinstance(session_id, str) or not re.fullmatch(r"[a-f0-9]{32}", session_id):
-            raise SessionError("Mã phiên làm việc không hợp lệ.")
-        return self.root / f"{session_id}.json"
+        try:
+            return session_path(self.root, session_id)
+        except LibraryError as error:
+            raise SessionError(str(error)) from None
 
-    def save(self, document, settings, ui, session_id=None):
-        session_id = session_id or uuid.uuid4().hex
+    def save(self, document, settings, ui, session_id):
+        path = self._path(session_id)
+        if not self.root.is_dir():
+            raise SessionError(f"Không tìm thấy thư mục thư viện `{self.root}`. Ổ đĩa đã được gắn chưa?")
         try:
             payload = {
-                "schema_version": 1, "id": session_id,
+                "schema_version": 2, "id": session_id, "name": path.parent.name,
                 "title": document.job_title or Path(document.source_path).stem or "Phiên chưa đặt tên",
                 "updated_at": datetime.now(timezone.utc).isoformat(),
+                "status": session_status(document),
                 "document": document_to_dict(document), "settings": settings, "ui": ui,
             }
-            atomic_write_json(self._path(session_id), payload)
+            atomic_write_json(path, payload)
         except (OSError, TypeError, ValueError) as error:
             raise SessionError(f"Không lưu được phiên làm việc: {error}") from error
         return session_id
@@ -93,34 +111,31 @@ class SessionStore:
     def load(self, session_id):
         try:
             payload = json.loads(self._path(session_id).read_text(encoding="utf-8"))
-            if payload.get("schema_version") != 1 or payload.get("id") != session_id:
+            if payload.get("schema_version") != 2 or payload.get("id") != session_id:
                 raise ValueError("Unsupported session format")
             if not isinstance(payload.get("settings"), dict) or not isinstance(payload.get("ui"), dict):
                 raise ValueError("Invalid settings or UI state")
             ui = payload["ui"]
-            for name in ("tab", "group_size", "custom_size"):
-                if name in ui and not isinstance(ui[name], int):
-                    raise ValueError("Invalid saved page")
-            for name in ("panels", "upload_titles", "upload_metadata", "group_upload_metadata"):
+            if "tab" in ui and not isinstance(ui["tab"], int):
+                raise ValueError("Invalid saved page")
+            for name in ("upload_metadata",):
                 if name in ui and not isinstance(ui[name], dict):
                     raise ValueError("Invalid saved controls")
             for name in ("cover_image", "qr_image"):
                 if name in ui and not isinstance(ui[name], str):
                     raise ValueError("Invalid image path")
-            for key in ("upload_metadata", "group_upload_metadata"):
-                row = ui.get(key, {})
-                for name in ("title", "description", "category_id", "privacy"):
-                    if name in row and not isinstance(row[name], str):
-                        raise ValueError("Invalid upload draft")
-                for name in ("playlist_id", "publish_at"):
-                    if row.get(name) is not None and not isinstance(row[name], str):
-                        raise ValueError("Invalid upload draft")
-                if not isinstance(row.get("tags", []), list) or any(not isinstance(tag, str) for tag in row.get("tags", [])):
-                    raise ValueError("Invalid upload tags")
-            for row in ui.get("panels", {}).values():
-                if not isinstance(row, dict) or not isinstance(row.get("checked", []), list):
-                    raise ValueError("Invalid group selection")
+            row = ui.get("upload_metadata", {})
+            for name in ("title", "description", "category_id", "privacy"):
+                if name in row and not isinstance(row[name], str):
+                    raise ValueError("Invalid upload draft")
+            for name in ("playlist_id", "publish_at"):
+                if row.get(name) is not None and not isinstance(row[name], str):
+                    raise ValueError("Invalid upload draft")
+            if not isinstance(row.get("tags", []), list) or any(not isinstance(tag, str) for tag in row.get("tags", [])):
+                raise ValueError("Invalid upload tags")
             document = document_from_dict(payload["document"])
+            if len(document.chapter_groups) > 1 or document.deleted_chapter_groups:
+                raise ValueError("phiên chia nhiều nhóm không còn được hỗ trợ")
             from media.groups import load_job_state
             saved_at = datetime.fromisoformat(payload["updated_at"]).timestamp()
             for group in document.chapter_groups:
@@ -133,18 +148,34 @@ class SessionStore:
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
             raise SessionError(f"Không mở được phiên làm việc: {error}") from error
 
+    def source_sha256(self, session_id):
+        """The stored story text hash, or ``None`` when no session exists there."""
+        path = self._path(session_id)
+        if not path.is_file():
+            return None
+        document, _, _ = self.load(session_id)
+        if len(document.chapter_groups) != 1:
+            return ""
+        return document.chapter_groups[0].source_sha256
+
     def list_sessions(self):
         result = []
-        for path in self.root.glob("*.json"):
+        if not self.root.is_dir():
+            return result
+        for path in self.root.glob(f"*/*/{SESSION_FILE}"):
+            session_id = f"{path.parent.parent.name}/{path.parent.name}"
             try:
+                split_session_id(session_id)
                 payload = json.loads(path.read_text(encoding="utf-8"))
-                if payload.get("schema_version") != 1 or payload.get("id") != path.stem:
+                if payload.get("schema_version") != 2 or payload.get("id") != session_id:
                     continue
-                self._path(path.stem)
-                result.append({"id": path.stem, "title": str(payload["title"]),
-                               "updated_at": str(payload["updated_at"]),
-                               "step": max(1, min(5, int(payload["ui"].get("tab", 0)) + 1))})
-            except (OSError, ValueError, TypeError, KeyError, AttributeError, SessionError):
+                status = str(payload.get("status", "ready"))
+                if status not in {"ready", "running", "tts_incomplete", "video_done"}:
+                    status = "ready"
+                result.append({"id": session_id, "name": path.parent.name, "title": str(payload["title"]),
+                               "updated_at": str(payload["updated_at"]), "status": status,
+                               "folder": str(path.parent)})
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, LibraryError):
                 continue
         return sorted(result, key=lambda row: row["updated_at"], reverse=True)
 

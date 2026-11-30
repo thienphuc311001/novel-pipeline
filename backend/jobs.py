@@ -177,7 +177,7 @@ class JobManager:
             if not isinstance(result, dict):
                 raise TypeError("Tác vụ không trả về đối tượng kết quả hợp lệ.")
             failed_groups = any(row.get("status") == "failed" for row in result.get("groups", []) if isinstance(row, dict))
-            if result.get("status") in {"partial", "failed"} or failed_groups:
+            if result.get("status") in {"partial", "failed", "tts_incomplete"} or failed_groups:
                 status = "failed"
                 error = str(result.get("error") or "Một hoặc nhiều nhóm chưa xử lý thành công.")
             elif cancel.is_set() or result.get("cancelled"):
@@ -260,9 +260,6 @@ class JobManager:
 
     def new_session(self):
         return self._exclusive(self.service.new_session)
-
-    def preview_grouping(self, size):
-        return self._exclusive(lambda: self.service.preview_grouping(size))
 
     def outputs(self):
         with self.lock:

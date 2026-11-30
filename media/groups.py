@@ -249,16 +249,69 @@ def _group_id(source_hash, title, size, item, method, numeric_fingerprint):
     return sha256_text(value)[:24]
 
 
-def _manifest_path(document, settings, title):
-    """Resolve the manifest beside the input without abandoning a recorded job."""
-    remembered = Path(getattr(document, "group_manifest_path", "") or "").expanduser()
-    if remembered.is_file():
-        return remembered.resolve()
-    root = require_artifact_root(settings, document.input_directory)
-    return root / slugify_job_name(title, "").rstrip("_") / "chapter_groups.json"
+def _write_text_if_changed(path, text):
+    """Rewriting identical bytes would only churn mtimes that resume checks read."""
+    try:
+        if Path(path).read_text(encoding="utf-8") == text:
+            return
+    except (OSError, UnicodeDecodeError):
+        pass
+    atomic_write_text(path, text)
 
 
-def write_groups(document, settings, title, size=20, *, method=GROUPING_METHOD_DETECTED, confirmation_fingerprint=""):
+def _write_json_if_changed(path, payload):
+    try:
+        if json.loads(Path(path).read_text(encoding="utf-8")) == payload:
+            return
+    except (OSError, ValueError):
+        pass
+    atomic_write_json(path, payload)
+
+
+def chapter_summary(text, settings):
+    """Chapter facts for one whole-file unit: range, gaps and the confirmation key.
+
+    ``size`` covers every heading, so grouping always yields exactly one unit.
+    """
+    headings = scan_headings(text, settings)
+    if not headings:
+        raise PipelineStateError("No chapter headings detected. Correct the headings in Step 1/2 or enable the matching chapter patterns in Settings.")
+    first, last = headings[0].number, headings[-1].number
+    size = max(1, last - first + 1, len(headings))
+    analysis = analyze_grouping(text, settings, size)
+    present = {heading.number for heading in headings}
+    missing = [number for number in range(first, last + 1) if number not in present] if last >= first else []
+    return {
+        "first": first, "last": last, "count": len(headings),
+        "expected_count": analysis.expected_count,
+        "requires_confirmation": analysis.requires_numeric_boundaries,
+        "missing": missing[:200],
+        "gap_detail": "; ".join(message for message in analysis.diagnostics if message.startswith("Numbering gap:")),
+        "warnings": list(analysis.diagnostics),
+        "error": analysis.numeric_unavailable_reason,
+        "fingerprint": analysis.numeric_identity_fingerprint,
+        "size": size,
+    }
+
+
+def write_single_unit(document, settings, title, folder, slug, *, confirmation_fingerprint=""):
+    """Write the one internal media unit for the whole story into ``folder``.
+
+    Media stages still operate on a ``ChapterGroup``; a story is now always
+    exactly one of them, stored directly in the session folder.
+    """
+    summary = chapter_summary(document.require_grouping_input(), settings)
+    method = GROUPING_METHOD_NUMERIC if summary["requires_confirmation"] else GROUPING_METHOD_DETECTED
+    groups = write_groups(document, settings, title, summary["size"], method=method,
+                          confirmation_fingerprint=confirmation_fingerprint,
+                          unit_dir=folder, unit_slug=slug)
+    if len(groups) != 1:
+        raise PipelineStateError("Internal error: a story must form exactly one media unit.")
+    return groups[0]
+
+
+def write_groups(document, settings, title, size=20, *, method=GROUPING_METHOD_DETECTED, confirmation_fingerprint="",
+                 unit_dir=None, unit_slug=None):
     text = document.require_grouping_input()
     title = title.strip()
     if not title:
@@ -271,23 +324,29 @@ def write_groups(document, settings, title, size=20, *, method=GROUPING_METHOD_D
     if method == GROUPING_METHOD_NUMERIC and confirmation_fingerprint != analysis.numeric_identity_fingerprint:
         raise PipelineStateError("Numeric-boundary grouping requires a current user confirmation.")
     title_slug = slugify_job_name(title, "").rstrip("_")
-    output_root = require_artifact_root(settings, document.input_directory)
-    novel_dir = output_root / title_slug
+    if unit_dir is not None:
+        if len(preview) != 1 or not unit_slug:
+            raise PipelineStateError("A session folder holds exactly one media unit.")
+        novel_dir = Path(unit_dir)
+        output_root = novel_dir.parents[1]
+    else:
+        output_root = require_artifact_root(settings, document.input_directory)
+        novel_dir = output_root / title_slug
     source_hash = sha256_text(text)
     config = grouping_config(settings, size, method)
     groups, used = [], set()
     for item in preview:
-        slug = slugify_job_name(title_slug, item["range_label"])
+        slug = unit_slug or slugify_job_name(title_slug, item["range_label"])
         if slug in used:
             slug += f"_group_{item['order']:03d}"
         used.add(slug)
-        folder = novel_dir / slug
+        folder = novel_dir if unit_dir is not None else novel_dir / slug
         group_text = text[item["start"]:item["end"]]
         group_id = _group_id(source_hash, title, size, item, method, analysis.numeric_identity_fingerprint)
         payload = {"schema_version": 2, "group_id": group_id, "title": title, **item,
                    "source_sha256": source_hash, "text_sha256": sha256_text(group_text), "text": group_text}
-        atomic_write_text(folder / "final.txt", group_text)
-        atomic_write_json(folder / "final.json", payload)
+        _write_text_if_changed(folder / "final.txt", group_text)
+        _write_json_if_changed(folder / "final.json", payload)
         group = ChapterGroup(group_id, item["order"], item["label"], item["range_label"], title, slug,
                              str(folder), str(folder / "final.txt"), str(folder / "final.json"), source_hash,
                              sha256_text(group_text), sha256_file(folder / "final.json"), item["chapters"], item["start"], item["end"])
@@ -305,7 +364,7 @@ def write_groups(document, settings, title, size=20, *, method=GROUPING_METHOD_D
             "descriptor": analysis.numeric_identity_descriptor,
             "fingerprint": analysis.numeric_identity_fingerprint,
         }
-    atomic_write_json(novel_dir / "chapter_groups.json", manifest)
+    _write_json_if_changed(novel_dir / "chapter_groups.json", manifest)
     document._clear_step3_artifacts()
     document.cleaned_text = None
     document.chunks = []
@@ -315,105 +374,6 @@ def write_groups(document, settings, title, size=20, *, method=GROUPING_METHOD_D
     document.group_manifest_path = str(novel_dir / "chapter_groups.json")
     document.job_title = title
     return groups
-
-
-def restore_groups(document, settings, title, size):
-    """Restore solely from a manifest, validating it against current content."""
-    text = document.require_grouping_input()
-    path = _manifest_path(document, settings, title)
-    novel = path.parent
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError("Manifest must describe chapter groups.")
-        method = data.get("grouping_method", GROUPING_METHOD_DETECTED)
-        _validate_grouping_method(method)
-        analysis = analyze_grouping(text, settings, size)
-        if method == GROUPING_METHOD_DETECTED and not analysis.requires_numeric_boundaries:
-            expected = _detected_groups(analysis.headings, size)
-        else:
-            expected = _groups_for_method(analysis, method, size)
-        numeric_fingerprint = ""
-        if method == GROUPING_METHOD_NUMERIC:
-            confirmation = data.get("numeric_confirmation")
-            if not isinstance(confirmation, dict):
-                raise ValueError("Numeric-boundary confirmation is missing from the manifest.")
-            numeric_fingerprint = analysis.numeric_identity_fingerprint
-            if (confirmation.get("confirmed_identity") != numeric_fingerprint or
-                    confirmation.get("fingerprint") != numeric_fingerprint or
-                    confirmation.get("descriptor") != analysis.numeric_identity_descriptor):
-                raise ValueError("Numeric-boundary confirmation does not match the current source/configuration.")
-        if (data["schema_version"] != 2 or data["title"] != title or data["source_sha256"] != sha256_text(text)
-                or data["config"] != grouping_config(settings, size, method) or len(data["groups"]) != len(expected)):
-            raise ValueError("Manifest does not match the current source/configuration.")
-        if "source_revision" in data and data["source_revision"] != document.normalized_revision:
-            raise ValueError("Manifest belongs to an older normalized text revision.")
-        groups = [ChapterGroup(**row) for row in data["groups"]]
-        deleted_ids = data.get("deleted_group_ids", [])
-        if (not isinstance(deleted_ids, list) or any(not isinstance(value, str) for value in deleted_ids) or
-                len(set(deleted_ids)) != len(deleted_ids) or
-                not set(deleted_ids).issubset({group.group_id for group in groups})):
-            raise ValueError("Manifest deleted-group membership is invalid.")
-        deleted_ids = set(deleted_ids)
-        used = set()
-        for group, item in zip(groups, expected):
-            if any(getattr(group, key) != item[key] for key in ("order", "start", "end", "chapters", "label", "range_label")):
-                raise ValueError("Manifest chapter membership is invalid.")
-            slug = slugify_job_name(novel.name, item["range_label"])
-            if slug in used:
-                slug += f"_group_{item['order']:03d}"
-            used.add(slug)
-            expected_id = _group_id(sha256_text(text), title, size, item, method, numeric_fingerprint)
-            if (Path(group.output_dir).resolve() != novel / slug or group.slug != slug or
-                    group.title != title or group.group_id != expected_id or
-                    Path(group.txt_path).resolve() != novel / slug / "final.txt" or
-                    Path(group.json_path).resolve() != novel / slug / "final.json"):
-                raise ValueError("Group path is outside the novel folder.")
-            if (group.source_sha256 != sha256_text(text) or
-                    group.text_sha256 != sha256_text(text[item["start"]:item["end"]])):
-                raise ValueError("Manifest group text does not match the current source.")
-            if group.group_id not in deleted_ids:
-                validate_group(group, text)
-                group.state = load_job_state(group)
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise PipelineStateError(f"Cannot restore chapter groups: {error}") from error
-    document._clear_step3_artifacts()
-    document.cleaned_text, document.chunks, document.filtered_output = None, [], None
-    document.chapter_groups = [group for group in groups if group.group_id not in deleted_ids]
-    document.deleted_chapter_groups = [group for group in groups if group.group_id in deleted_ids]
-    document.grouping_config, document.group_manifest_path = data["config"], str(path)
-    document.job_title = title
-    return document.chapter_groups
-
-
-def delete_group(document, group_id):
-    """Remove one job from later stages, retaining its files for recovery."""
-    document.require_chapter_groups(validate_files=False)
-    group = next((group for group in document.chapter_groups if group.group_id == group_id), None)
-    if group is None:
-        raise PipelineStateError("Select a current chapter group to delete.")
-    path = Path(document.group_manifest_path)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError("Manifest must describe chapter groups.")
-        groups = sorted(document.chapter_groups + document.deleted_chapter_groups, key=lambda item: item.order)
-        deleted_ids = [item.group_id for item in document.deleted_chapter_groups]
-        if (data.get("schema_version") != 2 or data.get("title") != document.job_title or
-                data.get("source_sha256") != group.source_sha256 or
-                data.get("config") != document.grouping_config or
-                data.get("groups") != [dict(asdict(item), state={}) for item in groups] or
-                data.get("deleted_group_ids", []) != deleted_ids):
-            raise ValueError("Manifest changed; restore matching groups in Step 2 before deleting.")
-        removed = {*deleted_ids, group_id}
-        data["deleted_group_ids"] = [item.group_id for item in groups if item.group_id in removed]
-        atomic_write_json(path, data)
-    except (OSError, ValueError, TypeError) as error:
-        raise PipelineStateError(f"Cannot delete chapter group: {error}") from error
-    document.chapter_groups = [item for item in document.chapter_groups if item.group_id != group_id]
-    document.deleted_chapter_groups.append(group)
-    document.deleted_chapter_groups.sort(key=lambda item: item.order)
-    return group
 
 
 def validate_group(group, source):
