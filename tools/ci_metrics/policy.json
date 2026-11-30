@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "status": "exercise_draft",
+  "metric": "job_duration_seconds",
+  "baseline": {
+    "min_samples": 30,
+    "sigma_floor_seconds": 1,
+    "sigma_floor_fraction_of_mean": 0.01,
+    "max_duration_seconds": 86400,
+    "eligible_conclusions": [
+      "success"
+    ],
+    "frozen": true
+  },
+  "thresholds": {
+    "log": 1,
+    "read_only_diagnosis": 2,
+    "intent_draft": 3,
+    "direction": "two_sided"
+  },
+  "response_policy": {
+    "0": "none",
+    "1": "log",
+    "2": "read_only_diagnosis",
+    "3": "intent_draft_proposal"
+  },
+  "safety": {
+    "automatic_execution": false,
+    "human_approval_required": true
+  }
+}

@@ -32,12 +32,15 @@ def test_chinese_numerals():
         ("十十", None),
     ]
     
+    all_passed = True
     for text, expected in tests:
         result = chinese_to_int(text)
+        if result != expected:
+            all_passed = False
         status = "✓" if result == expected else "✗"
         print(f"  {status} chinese_to_int('{text}') = {result} (expected {expected})")
     
-    return True
+    return all_passed
 
 def test_chapter_detection():
     """Test chapter detection."""
@@ -112,13 +115,13 @@ def main():
     print("\n" + "=" * 60)
     passed = sum(results)
     total = len(results)
-    print(f"Results: {passed}/{total} tests passed")
+    print(f"Smoke checks reporting success: {passed}/{total}")
     
     if passed == total:
-        print("✅ All tests passed - Application is ready!")
+        print("✅ Smoke checks reported success. Full application validation was not performed.")
         return 0
     else:
-        print("❌ Some tests failed - Check errors above")
+        print("❌ One or more smoke checks failed. Review the results above.")
         return 1
 
 if __name__ == "__main__":
