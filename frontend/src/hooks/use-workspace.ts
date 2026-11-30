@@ -203,8 +203,13 @@ export function useWorkspace(): Workspace {
       setSessions(stored);
     }, "Đã lưu phiên và toàn bộ bản nháp.");
   }, [perform, uiPayload, applyState]);
+  const followUp = useRef<{ after: string; action: string; options: JsonObject } | null>(null);
   const run = useCallback(
-    async (action: string, options: JsonObject = {}) =>
+    async (
+      action: string,
+      options: JsonObject = {},
+      then?: { action: string; options: JsonObject },
+    ) =>
       perform(async () => {
         if (
           stateRef.current?.text ||
@@ -214,11 +219,24 @@ export function useWorkspace(): Workspace {
           dirty.current = false;
         }
         const job = await api.run(action, options);
+        followUp.current = then ? { after: job.id, ...then } : null;
         setJobs((old) => [job, ...old.filter((row) => row.id !== job.id)]);
         return job;
       }),
     [perform, uiPayload],
   );
+  useEffect(() => {
+    const next = followUp.current;
+    if (!next || pending) return;
+    const job = jobs.find((row) => row.id === next.after);
+    if (!job || ["queued", "running", "stopping"].includes(job.status)) return;
+    followUp.current = null;
+    // A fixed chunk was re-synthesized (even if others still fail): continue to the video.
+    // A rejected edit or a cancel leaves the screen for the user to decide.
+    const synthesized = Array.isArray(job.result?.groups);
+    if (job.status === "completed" || (job.status === "failed" && synthesized))
+      void run(next.action, next.options);
+  }, [jobs, pending, run]);
   const dismissNotice = useCallback(() => setNotice(""), []);
   const open = useCallback(
     async (id?: string) => {
@@ -238,6 +256,24 @@ export function useWorkspace(): Workspace {
         },
         id ? "Đã khôi phục phiên và bản nháp." : "Đã tạo phiên mới.",
       );
+    },
+    [perform, uiPayload],
+  );
+  const remove = useCallback(
+    async (id: string) => {
+      await perform(async () => {
+        if (dirty.current && stateRef.current && stateRef.current.session_id !== id)
+          await api.save(uiPayload());
+        const deleted = await api.deleteSession(id);
+        if (deleted.current) {
+          const [next, config] = await Promise.all([api.state(), api.settings()]);
+          setState(next);
+          setSettings(config);
+          updateDraft({ ...restoreDraft(next, config, false), screen: "sessions" });
+          dirty.current = false;
+        }
+        setSessions(await api.sessions());
+      }, "Đã xóa phiên và thư mục của phiên.");
     },
     [perform, uiPayload],
   );
@@ -330,5 +366,6 @@ export function useWorkspace(): Workspace {
     refresh,
     save,
     open,
+    remove,
   };
 }

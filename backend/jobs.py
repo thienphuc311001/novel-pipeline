@@ -261,6 +261,9 @@ class JobManager:
     def new_session(self):
         return self._exclusive(self.service.new_session)
 
+    def delete_session(self, session_id):
+        return self._exclusive(lambda: self.service.delete_session(session_id))
+
     def outputs(self):
         with self.lock:
             return copy.deepcopy(self._snapshot.get("outputs", []))

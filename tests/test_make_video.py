@@ -101,6 +101,63 @@ class MakeVideoTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertEqual([text for text, _ in clients.calls[count:]], ["Đoạn đã sửa."])
         self.assertTrue((self.folder / "BT01-03.mp4").is_file())
 
+    def test_transient_tts_failure_is_retried_and_the_video_is_made_without_a_click(self):
+        self.load()
+        self.assertEqual(self.put_retry(), 200)
+        attempts = []
+
+        def flaky(text):
+            if "Trời mưa" in text:
+                attempts.append(text)
+                if len(attempts) <= 2:  # the first run and the first automatic round fail
+                    return RuntimeError("service error")
+            return None
+
+        job = self.make_video(self.fake_tts(fail=flaky))
+        self.assertEqual(job["result"]["status"], "completed", job)
+        self.assertTrue((self.folder / "BT01-03.mp4").is_file())
+        messages = [row["message"] for row in self.logs(job["id"])]
+        self.assertTrue(any("tự thử lại lần 1/3" in message for message in messages), messages)
+
+    def test_persistent_tts_failure_stops_after_the_automatic_rounds(self):
+        self.load()
+        self.assertEqual(self.put_retry(), 200)
+        clients = self.fake_tts(fail=lambda text: RuntimeError("service error") if "Trời mưa" in text else None)
+        job = self.make_video(clients, expect="failed")
+        self.assertEqual(job["result"]["status"], "tts_incomplete")
+        failing = [text for text, _ in clients.calls if "Trời mưa" in text]
+        # The first run plus 3 automatic rounds; finished chunks are never requested again.
+        self.assertEqual(len(failing), 1 + 3, failing)
+        self.assertEqual(len(clients.calls) - len(failing), len({text for text, _ in clients.calls}) - 1)
+
+    def test_delete_session_removes_its_library_folder_and_resets_the_open_workspace(self):
+        source, _ = self.load()
+        self.make_video(self.fake_tts())
+        other = self.library / "bac_tong" / "keep.txt"
+        other.write_text("x", encoding="utf-8")
+        response = self.client.delete(f"/api/sessions/{NAME}")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["current"], True)
+        self.assertFalse(self.folder.exists())
+        self.assertTrue(other.is_file())
+        self.assertTrue(source.is_file())
+        self.assertEqual(self.client.get("/api/sessions").json(), [])
+        state = self.state()
+        self.assertIsNone(state["session_id"])
+        self.assertEqual(state["groups"], [])
+        self.assertEqual(self.client.delete(f"/api/sessions/{NAME}").status_code, 422)
+        self.assertEqual(self.client.delete("/api/sessions/not-valid").status_code, 422)
+
+    def test_delete_session_leaves_the_story_folder_empty_removed_and_others_untouched(self):
+        self.load()
+        self.make_video(self.fake_tts())
+        self.assertEqual(self.client.post("/api/sessions/new").status_code, 200)
+        response = self.client.delete(f"/api/sessions/{NAME}")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertFalse(response.json()["current"])
+        self.assertFalse((self.library / "bac_tong").exists())
+        self.assertTrue(self.library.is_dir())
+
     def put_retry(self):
         return self.client.put("/api/settings", json={"tts_retry_count": 1, "tts_fallback_retry_count": 1}).status_code
 

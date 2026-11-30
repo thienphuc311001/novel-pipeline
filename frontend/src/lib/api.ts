@@ -5,6 +5,7 @@ import {
   logSchema,
   outputSchema,
   pathsSchema,
+  deletedSessionSchema,
   savedSessionSchema,
   sessionSchema,
   settingsSchema,
@@ -76,6 +77,10 @@ export const api = {
       snapshotSchema,
       { method: "POST" },
     ),
+  deleteSession: (id: string) =>
+    request(`/sessions/${id.split("/").map(encodeURIComponent).join("/")}`, deletedSessionSchema, {
+      method: "DELETE",
+    }),
   settingsSave: (settings: Settings) =>
     request("/settings", settingsSchema, {
       method: "PUT",

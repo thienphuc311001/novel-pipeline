@@ -35,7 +35,7 @@ function Progress({ w }: { w: Workspace }) {
   );
 }
 
-/** Screen 3: progress, then the MP4 — or the failed TTS chunks to fix before "Chạy tiếp". */
+/** Screen 3: progress, then the MP4 — or, after the automatic TTS retries, the chunks that still fail. */
 export function RunScreen({ w }: { w: Workspace }) {
   const state = w.state!;
   const job = latestJob(w.jobs, "make_video");
@@ -83,21 +83,35 @@ export function RunScreen({ w }: { w: Workspace }) {
         : error && <p role="alert" className="error-box">{error}</p>}
       {failures.length > 0 && (
         <>
-          <p className="text-sm">Các đoạn khác đã có âm thanh và không bị tạo lại. Sửa văn bản đoạn lỗi (hoặc để nguyên nếu là lỗi mạng), rồi bấm <strong>Chạy tiếp</strong>.</p>
-          {failures.map(failure => {
-            const key = String(failure.chunk_number);
-            const text = w.draft.chunkEdits[key] ?? failure.original_text;
-            const edited = text !== failure.original_text;
-            return (
-              <div key={key} className="space-y-3 rounded-xl border border-destructive/30 p-4">
-                <p className="text-sm font-medium">Đoạn #{failure.chunk_number} — <span className="text-destructive">{failure.error_type}: {failure.error_message}</span></p>
-                <Field label={`Văn bản đoạn #${failure.chunk_number}`} hint="Lưu sẽ tạo lại âm thanh cho riêng đoạn này.">{id => (
-                  <Textarea id={id} value={text} disabled={w.busy} onChange={event => w.setDraft({ chunkEdits: { ...w.draft.chunkEdits, [key]: event.target.value } })} />
-                )}</Field>
-                <Button variant="outline" disabled={w.busy || !edited || !text.trim()} onClick={() => void w.run("edit_chunk", { order: failure.chunk_number, text })}>Lưu đoạn</Button>
-              </div>
-            );
-          })}
+          <div className="space-y-2 rounded-xl border border-destructive/30 p-4">
+            <p className="text-sm font-medium">{failures.length} đoạn TTS vẫn lỗi sau khi đã tự thử lại.</p>
+            <p className="text-sm text-muted-foreground">Các đoạn khác đã có âm thanh và không bị tạo lại. Lỗi mạng thì bấm <strong>Chạy tiếp</strong>; nếu văn bản có vấn đề, mở đoạn bên dưới để sửa — lưu xong sẽ tự chạy tiếp đến video.</p>
+          </div>
+          <ul className="space-y-2">
+            {failures.map(failure => {
+              const key = String(failure.chunk_number);
+              const text = w.draft.chunkEdits[key] ?? failure.original_text;
+              const edited = text !== failure.original_text;
+              return (
+                <li key={key}>
+                  <details className="rounded-lg border border-border">
+                    <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm">
+                      <span className="font-medium">Đoạn #{failure.chunk_number}</span>
+                      <span className="min-w-0 flex-1 truncate text-destructive">{failure.error_type}: {failure.error_message}</span>
+                      {edited && <span className="badge">Đã sửa</span>}
+                    </summary>
+                    <div className="space-y-3 border-t border-border p-3">
+                      <Field label={`Văn bản đoạn #${failure.chunk_number}`} hint="Lưu sẽ tạo lại âm thanh cho riêng đoạn này rồi tự chạy tiếp.">{id => (
+                        <Textarea id={id} value={text} disabled={w.busy} onChange={event => w.setDraft({ chunkEdits: { ...w.draft.chunkEdits, [key]: event.target.value } })} />
+                      )}</Field>
+                      <Button variant="outline" disabled={w.busy || !edited || !text.trim() || Boolean(blocked)}
+                        onClick={() => void w.run("edit_chunk", { order: failure.chunk_number, text }, { action: "make_video", options: makeVideoOptions(state, w.draft) })}>Lưu đoạn &amp; chạy tiếp</Button>
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
+          </ul>
         </>
       )}
     </StepPage>

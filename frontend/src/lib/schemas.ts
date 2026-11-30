@@ -233,3 +233,4 @@ export const eventSchema = z.object({
 export const pathsSchema = z.object({ paths: z.array(z.string()) });
 // `id` is null until make_video names the session (spec §2.4).
 export const savedSessionSchema = z.object({ id: z.string().nullable() });
+export const deletedSessionSchema = z.object({ deleted: z.string(), current: z.boolean() });
