@@ -12,8 +12,8 @@ from typing import Callable
 from chapters import NormalizeOptions, build_patterns, detect_headers_in_text, normalize_chapters
 from config.settings import Settings
 from media.artifacts import atomic_write_text, require_artifact_root, slugify_job_name
-from media.artifacts import sha256_text
-from media.groups import chapter_summary, write_single_unit
+from media.artifacts import sha256_file, sha256_text
+from media.groups import chapter_summary, check_single_unit, write_single_unit
 from pipeline.document import PipelineDocument, PipelineStateError, StageKey
 from pipeline.library import (
     LibraryError, library_root, require_library_dir, session_dir, session_id as story_session_id,
@@ -221,6 +221,7 @@ class PipelineService:
         if path is not None:
             settings._loaded_config_path = path
         self.settings = settings
+        self._chapter_cache = (None, None)  # chapter patterns may have changed
         return settings.to_dict()
 
     def save_session(self, ui=None):
@@ -244,6 +245,7 @@ class PipelineService:
         if path is not None:
             self.settings._loaded_config_path = path
         self.document, self.ui_state, self.session_id = document, ui, session_id
+        self._chapter_cache = (None, None)
         return self.snapshot()
 
     def new_session(self):
@@ -312,8 +314,9 @@ class PipelineService:
                 if path not in outputs:
                     outputs.append(path)
         if not result.get("cancelled"):
-            progress(1, 1, "Đã hoàn thành" if result.get("status") not in {"partial", "tts_incomplete"}
-                     else "Còn đoạn TTS lỗi")
+            status = result.get("status")
+            progress(1, 1, "Còn đoạn TTS lỗi" if status in {"partial", "tts_incomplete"}
+                     else "Chưa xong" if status == "failed" else "Đã hoàn thành")
         return result
 
     def _remember(self, title, options):
@@ -356,6 +359,8 @@ class PipelineService:
         stored = store.source_sha256(sid)
         if stored is not None and stored != sha256_text(text):
             raise PipelineStateError(f"Đã có phiên {name} với nội dung khác. Muốn tạo lại thì xóa thư mục `{folder}`.")
+        # Refuse an unsplittable story before anything is written to the library.
+        check_single_unit(text, self.settings, confirmation_fingerprint)
         self._remember(title, images)
         # 2–3. The one internal media unit lives directly in the session folder.
         folder.mkdir(parents=True, exist_ok=True)
@@ -391,15 +396,18 @@ class PipelineService:
             return row.get("error") or outcome.get("error") or "Bước này chưa hoàn thành."
 
         video = Path(unit.output_dir) / f"{unit.slug}.mp4"
-        if self._recorded(unit, "video") and video.is_file():
-            return finished("skipped", video_path=str(video))
+        # No early "video exists" exit: the thumbnail and video steps each check
+        # their own inputs (images, audio) and skip only when those are current.
         steps = [(1, "Chuẩn bị TTS", "prepare", None, False),
                  (2, "Thumbnail", "thumbnail", {"image_path": images["thumbnail_image"]},
                   self._recorded(unit, "thumbnail") and unit.state.get("thumbnail_source") == images["thumbnail_image"]),
-                 (3, "Âm thanh", "tts", None,
-                  unit.state.get("tts_status") == "Completed" and self._recorded(unit, "audiobook")),
+                 (3, "Âm thanh", "tts", None, None),
                  (4, "Video", "video", {"cover_image": images["cover_image"], "qr_image": images["qr_image"]}, False)]
         for step, label, action, extra, done in steps:
+            if action == "tts":
+                # Judged after step 1, which may have rewritten the TTS plan.
+                done = (unit.state.get("tts_status") == "Completed" and self._recorded(unit, "audiobook")
+                        and self._tts_current(unit))
             if done:
                 progress(1, 1, f"{step}/4 {label}: đã có, bỏ qua")
                 continue
@@ -414,7 +422,25 @@ class PipelineService:
                                     failures=unit.state.get("failures", []))
                 return finished("failed", error=f"{label}: {error_of(outcome)}")
             unit = story_unit(self.document)
+            if action == "video" and (outcome.get("groups") or [{}])[0].get("status") == "skipped":
+                # The recorded MP4 was verified against the current audio and images.
+                return finished("skipped", video_path=str(video))
         return finished("completed", video_path=str(video))
+
+    @staticmethod
+    def _tts_current(unit):
+        """The finished audio was made from the plan and overrides on disk now."""
+        provenance = unit.state.get("tts_provenance") or {}
+        folder = Path(unit.output_dir)
+        for filename, key in (("tts_chunks.json", "plan_sha256"), ("tts_overrides.json", "overrides_sha256")):
+            path = folder / filename
+            try:
+                current = sha256_file(path) if path.exists() else ""
+            except OSError:
+                return False
+            if current != provenance.get(key):
+                return False
+        return True
 
     @staticmethod
     def _recorded(unit, kind):
@@ -431,7 +457,7 @@ class PipelineService:
         if not source.is_file():
             return
         target = Path(folder) / "source" / source.name
-        if target.is_file() and target.stat().st_size == source.stat().st_size:
+        if target.is_file() and sha256_file(target) == sha256_file(source):
             return
         target.parent.mkdir(parents=True, exist_ok=True)
         partial = target.with_name(f".{target.name}.part")

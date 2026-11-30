@@ -93,7 +93,7 @@ class SessionStore:
 
     def save(self, document, settings, ui, session_id):
         path = self._path(session_id)
-        if not self.root.is_dir():
+        if not self.root.is_absolute() or not self.root.is_dir():
             raise SessionError(f"Không tìm thấy thư mục thư viện `{self.root}`. Ổ đĩa đã được gắn chưa?")
         try:
             payload = {
@@ -160,7 +160,7 @@ class SessionStore:
 
     def list_sessions(self):
         result = []
-        if not self.root.is_dir():
+        if not self.root.is_absolute() or not self.root.is_dir():
             return result
         for path in self.root.glob(f"*/*/{SESSION_FILE}"):
             session_id = f"{path.parent.parent.name}/{path.parent.name}"

@@ -1,4 +1,5 @@
 """Session restart, provenance, atomic persistence and web session restoration tests."""
+import os
 import asyncio
 import json
 import tempfile
@@ -293,3 +294,11 @@ class SessionTests(WebWorkspaceMixin, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LibraryIsolationTests(unittest.TestCase):
+    def test_tests_refuse_an_inherited_real_library(self):
+        import tests
+        with patch.dict(os.environ, {"NOVEL_PIPELINE_LIBRARY_DIR": "/mnt/Kingston/book/Novel/x"}):
+            with self.assertRaises(RuntimeError):
+                tests._isolate_library()

@@ -281,17 +281,46 @@ def chapter_summary(text, settings):
     analysis = analyze_grouping(text, settings, size)
     present = {heading.number for heading in headings}
     missing = [number for number in range(first, last + 1) if number not in present] if last >= first else []
+    error, fingerprint, warnings = analysis.numeric_unavailable_reason, analysis.numeric_identity_fingerprint, list(analysis.diagnostics)
+    if analysis.requires_numeric_boundaries and error:
+        # Numeric splitting is unavailable (e.g. gaps plus repeats), but the whole
+        # file is one unit and needs no split: confirm against the text itself.
+        warnings.append(error)
+        error, fingerprint = "", WHOLE_FILE_PREFIX + sha256_text(text)[:24]
     return {
         "first": first, "last": last, "count": len(headings),
         "expected_count": analysis.expected_count,
         "requires_confirmation": analysis.requires_numeric_boundaries,
         "missing": missing[:200],
         "gap_detail": "; ".join(message for message in analysis.diagnostics if message.startswith("Numbering gap:")),
-        "warnings": list(analysis.diagnostics),
-        "error": analysis.numeric_unavailable_reason,
-        "fingerprint": analysis.numeric_identity_fingerprint,
+        "warnings": warnings,
+        "error": error,
+        "fingerprint": fingerprint,
         "size": size,
     }
+
+
+WHOLE_FILE_PREFIX = "whole:"
+
+
+def _single_unit_plan(text, settings, confirmation_fingerprint=""):
+    """(summary, method, whole) for the story's one unit; raises before any write."""
+    summary = chapter_summary(text, settings)
+    whole = summary["fingerprint"].startswith(WHOLE_FILE_PREFIX)
+    if summary["requires_confirmation"] and confirmation_fingerprint != summary["fingerprint"]:
+        raise PipelineStateError("Numeric-boundary grouping requires a current user confirmation.")
+    method = GROUPING_METHOD_NUMERIC if summary["requires_confirmation"] and not whole else GROUPING_METHOD_DETECTED
+    analysis = analyze_grouping(text, settings, summary["size"])
+    preview = _detected_groups(analysis.headings, summary["size"]) if whole or not analysis.requires_numeric_boundaries \
+        else _groups_for_method(analysis, method, summary["size"])
+    if len(preview) != 1:
+        raise PipelineStateError("Internal error: a story must form exactly one media unit.")
+    return summary, method, whole
+
+
+def check_single_unit(text, settings, confirmation_fingerprint=""):
+    """Validate that the story forms one unit without writing anything."""
+    _single_unit_plan(text, settings, confirmation_fingerprint)
 
 
 def write_single_unit(document, settings, title, folder, slug, *, confirmation_fingerprint=""):
@@ -300,24 +329,24 @@ def write_single_unit(document, settings, title, folder, slug, *, confirmation_f
     Media stages still operate on a ``ChapterGroup``; a story is now always
     exactly one of them, stored directly in the session folder.
     """
-    summary = chapter_summary(document.require_grouping_input(), settings)
-    method = GROUPING_METHOD_NUMERIC if summary["requires_confirmation"] else GROUPING_METHOD_DETECTED
+    summary, method, whole = _single_unit_plan(document.require_grouping_input(), settings, confirmation_fingerprint)
     groups = write_groups(document, settings, title, summary["size"], method=method,
-                          confirmation_fingerprint=confirmation_fingerprint,
-                          unit_dir=folder, unit_slug=slug)
+                          confirmation_fingerprint="" if whole else confirmation_fingerprint,
+                          unit_dir=folder, unit_slug=slug, whole_file=whole)
     if len(groups) != 1:
         raise PipelineStateError("Internal error: a story must form exactly one media unit.")
     return groups[0]
 
 
 def write_groups(document, settings, title, size=20, *, method=GROUPING_METHOD_DETECTED, confirmation_fingerprint="",
-                 unit_dir=None, unit_slug=None):
+                 unit_dir=None, unit_slug=None, whole_file=False):
     text = document.require_grouping_input()
     title = title.strip()
     if not title:
         raise PipelineStateError("Enter a novel title before creating group files.")
     analysis = analyze_grouping(text, settings, size)
-    if method == GROUPING_METHOD_DETECTED and not analysis.requires_numeric_boundaries:
+    if whole_file or (method == GROUPING_METHOD_DETECTED and not analysis.requires_numeric_boundaries):
+        # whole_file: one unit spans every heading, confirmed by write_single_unit.
         preview = _detected_groups(analysis.headings, size)
     else:
         preview = _groups_for_method(analysis, method, size)

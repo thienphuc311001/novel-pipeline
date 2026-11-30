@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.web_only_support import STORY, FakeTtsClients, WebWorkspaceMixin, make_mp3, tts_clients
+from tests.web_only_support import STORY, FakeTtsClients, WebWorkspaceMixin, make_mp3, tts_clients, write_image
 
 NAME = "bac_tong/BT01-03"
 
@@ -115,6 +115,66 @@ class MakeVideoTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertEqual(job["result"]["status"], "skipped", job)
         self.assertEqual(len(clients.calls), count)
         self.assertEqual(video.stat().st_mtime_ns, before)
+
+    def test_new_images_are_used_instead_of_skipping_the_old_video(self):
+        self.load()
+        clients = self.fake_tts()
+        self.make_video(clients)
+        thumbnail = (self.folder / "thumbnail.jpg").read_bytes()
+        visuals = (self.folder / "visuals.json").read_text(encoding="utf-8")
+        count = len(clients.calls)
+        other = write_image(self.root / "other-thumb.png", (1600, 900), (200, 40, 40))
+        cover = write_image(self.root / "other-cover.png", (800, 800), (20, 160, 60))
+        job = self.make_video(clients, thumbnail_image=other, cover_image=cover)
+        self.assertEqual(job["result"]["status"], "completed", job)
+        self.assertNotEqual((self.folder / "thumbnail.jpg").read_bytes(), thumbnail)
+        self.assertNotEqual((self.folder / "visuals.json").read_text(encoding="utf-8"), visuals)
+        self.assertEqual(len(clients.calls), count)  # audio is reused
+
+    def test_changed_tts_plan_reruns_tts_instead_of_failing_forever(self):
+        long = " ".join(f"Câu thứ {n} kể chuyện nàng đi qua cầu trong mưa." for n in range(1, 25))
+        self.load(f"Chương 1\n{long}\n\nChương 2\n{long}\n\nChương 3\n{long}\n")
+        clients = self.fake_tts()
+        self.make_video(clients)
+        plan = (self.folder / "tts_chunks.json").read_text(encoding="utf-8")
+        count = len(clients.calls)
+        response = self.client.put("/api/settings", json={"min_chunk_chars": 50, "max_chunk_chars": 200})
+        self.assertEqual(response.status_code, 200, response.text)
+        job = self.make_video(clients)
+        self.assertEqual(job["result"]["status"], "completed", job)
+        self.assertNotEqual((self.folder / "tts_chunks.json").read_text(encoding="utf-8"), plan)
+        # Step 3 ran against the new plan (reusing unchanged audio) instead of being skipped.
+        messages = [row["message"] for row in self.logs(job["id"])]
+        self.assertIn("3/4 Âm thanh…", messages)
+        self.assertEqual(len(clients.calls), count)
+
+    def test_empty_library_setting_never_means_the_working_directory(self):
+        self.load()
+        with patch.dict(os.environ, {"NOVEL_PIPELINE_LIBRARY_DIR": ""}):
+            self.assertEqual(self.client.put("/api/settings", json={"library_dir": ""}).status_code, 200)
+            self.assertFalse(self.state()["story"]["library"]["ok"])
+            job = self.make_video(self.fake_tts(), expect="failed")
+            self.assertIn("Không tìm thấy thư mục thư viện", job["error"])
+            self.assertEqual(self.client.get("/api/sessions").json(), [])
+        self.assertFalse((Path.cwd() / "bac_tong").exists())
+
+    def test_gaps_with_a_repeated_number_can_still_be_confirmed(self):
+        # Load normalizes duplicates away; an edit can still leave 1, 2, 1, 5.
+        self.load()
+        bodies = ["Nàng đi qua cầu.", "Hắn trở về núi.", "Mưa rơi cả đêm.", "Gió thổi qua rừng."]
+        text = "".join(f"Chương {n}\n{body}\n\n" for n, body in zip((1, 2, 1, 5), bodies))
+        self.run_job("edit", {"text": text})
+        chapters = self.state()["story"]["chapters"]
+        self.assertTrue(chapters["requires_confirmation"], chapters)
+        self.assertTrue(chapters["fingerprint"], chapters)
+        self.assertFalse(chapters["error"], chapters)
+        refused = self.make_video(self.fake_tts(), expect="failed")
+        self.assertIn("Số chương bị hổng", refused["error"])
+        self.assertEqual(list(self.library.iterdir()), [])
+        job = self.make_video(self.fake_tts(), confirmation_fingerprint=chapters["fingerprint"])
+        self.assertEqual(job["result"]["session_id"], "bac_tong/BT01-05")
+        final = (self.library / "bac_tong" / "BT01-05" / "final.txt").read_text(encoding="utf-8")
+        self.assertEqual(final, text)
 
     def test_chapter_gap_needs_the_shown_fingerprint(self):
         text = "".join(f"Chương {n}\nNàng đi qua cây cầu thứ {n} trong mưa.\n\n" for n in (1, 3, 5))

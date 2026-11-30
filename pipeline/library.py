@@ -62,7 +62,9 @@ def split_session_id(value) -> tuple[str, str]:
 
 def library_root(settings) -> Path:
     override = os.environ.get(LIBRARY_ENV)
-    return Path(override or getattr(settings, "library_dir", "") or "").expanduser()
+    value = str(override or getattr(settings, "library_dir", "") or "").strip()
+    # An empty value must not become "." (the server's working directory).
+    return Path(value).expanduser() if value else Path()
 
 
 def require_library_dir(settings) -> Path:
@@ -72,7 +74,7 @@ def require_library_dir(settings) -> Path:
     keeps media from silently filling the system disk.
     """
     root = library_root(settings)
-    if not str(root) or not root.is_dir() or not os.access(root, os.W_OK | os.X_OK):
+    if not root.is_absolute() or not root.is_dir() or not os.access(root, os.W_OK | os.X_OK):
         raise LibraryError(f"Không tìm thấy thư mục thư viện `{root}`. Ổ đĩa đã được gắn chưa?")
     return root.resolve()
 

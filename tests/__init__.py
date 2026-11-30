@@ -23,7 +23,12 @@ def _isolate_user_config() -> None:
 
 def _isolate_library() -> None:
     """Keep every test run off the owner's real story library (``/mnt/Kingston/...``)."""
-    if os.environ.get("NOVEL_PIPELINE_LIBRARY_DIR"):
+    inherited = os.environ.get("NOVEL_PIPELINE_LIBRARY_DIR")
+    if inherited:
+        real = Path("/mnt/Kingston/book/Novel").resolve()
+        path = Path(inherited).expanduser().resolve()
+        if path == real or real in path.parents:
+            raise RuntimeError("NOVEL_PIPELINE_LIBRARY_DIR points at the real library; use a temporary directory for tests.")
         return
     directory = Path(tempfile.mkdtemp(prefix="novel-pipeline-v2-library-"))
     os.environ["NOVEL_PIPELINE_LIBRARY_DIR"] = str(directory)

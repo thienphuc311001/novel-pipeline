@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Check, Copy, FolderOpen } from "lucide-react";
-import { sessionFolder, sessionName } from "@/lib/naming";
+import { sessionFolder, sessionName, storySlug } from "@/lib/naming";
 import { blockedReason, chaptersConfirmed, isActive, latestJob, makeVideoOptions } from "@/lib/story";
 import type { Workspace } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -54,7 +54,8 @@ export function OptionsScreen({ w }: { w: Workspace }) {
   const range = chapters && chapters.first !== null && chapters.last !== null ? { first: chapters.first, last: chapters.last } : null;
   const name = range && title ? sessionName(title, range.first, range.last) : "";
   const folder = range && title ? sessionFolder(library.path, title, range.first, range.last) : "";
-  const existing = w.sessions.find(session => folder && session.folder === folder);
+  // Compare by id: the library path may be reached through a symlink.
+  const existing = w.sessions.find(session => name && session.id === `${storySlug(title)}/${name}`);
   const history = Array.isArray(w.settings?.title_history) ? (w.settings.title_history as unknown[]).filter((item): item is string => typeof item === "string") : [];
   const running = isActive(latestJob(w.jobs, "make_video"));
   const blocked = blockedReason(state, w.draft);
