@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, ArrowLeft, ArrowRight, Check, ChevronDown, ImagePlus, Loader2, X } from "lucide-react";
+import { useId, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ImagePlus, Loader2, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { groupStatus, type GroupStatus, type MediaStage } from "@/lib/pipeline";
+import { isActive } from "@/lib/story";
 import type { Screen, Workspace } from "@/lib/types";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -40,7 +40,7 @@ export function NextButton({ to, label = "Tiếp tục" }: { to: Screen; label?:
 }
 
 export function RunButton({ w, label, disabled, onClick }: { w: Workspace; label: string; disabled?: boolean; onClick: () => void }) {
-  const running = w.jobs.some(job => ["queued", "running", "stopping"].includes(job.status));
+  const running = w.jobs.some(isActive);
   return (
     <Button size="lg" disabled={w.busy || disabled} onClick={onClick}>
       {running ? <><Loader2 className="animate-spin" aria-hidden="true" />Đang chạy…</> : <>{label}<ArrowRight aria-hidden="true" /></>}
@@ -122,63 +122,4 @@ export function ImagePick({ label, value, onChange, w, accept = "image/*", optio
 export function PathInput({ label, value, onChange, w }: { label: string; value: string; onChange: (value: string) => void; w: Workspace }) {
   const id = useId();
   return <div className="field"><label htmlFor={id}>{label}</label><Input id={id} value={value} disabled={w.busy} placeholder="/đường/dẫn/tuyệt/đối" onChange={event => onChange(event.target.value)} /></div>;
-}
-
-const statusIcon: Record<GroupStatus, ReactNode> = {
-  done: <Check className="size-3.5" aria-label="Đã xong" />,
-  error: <AlertCircle className="size-3.5" aria-label="Lỗi" />,
-  todo: null,
-};
-
-/** Tap-to-select chapter groups; the selection is shared across audio, video and YouTube. */
-export function GroupPicker({ w, stage }: { w: Workspace; stage: MediaStage }) {
-  const groups = w.state?.groups ?? [];
-  const selected = w.draft.selected;
-  const [query, setQuery] = useState("");
-  const status = (id: string) => groupStatus(w.state, groups.find(group => group.group_id === id)!, stage);
-  const pending = groups.filter(group => groupStatus(w.state, group, stage) !== "done").map(group => group.group_id);
-  const count = groups.filter(group => selected.includes(group.group_id)).length;
-  // First visit with nothing selected: preselect the groups this stage still has to do.
-  const seeded = useRef(false);
-  useEffect(() => {
-    if (seeded.current || !groups.length) return;
-    seeded.current = true;
-    if (!count && pending.length) w.setDraft({ selected: pending });
-  }, [groups.length, count, pending, w]);
-  const search = query.trim().toLocaleLowerCase("vi-VN");
-  const visible = search ? groups.filter(group => `${group.label} ${group.range_label}`.toLocaleLowerCase("vi-VN").includes(search)) : groups;
-  const toggle = (id: string) => w.setDraft({ selected: selected.includes(id) ? selected.filter(value => value !== id) : [...selected, id] });
-  return (
-    <div className="picker">
-      <div className="picker-head">
-        <span className="field-label">Chọn nhóm <span className="picker-count">{count}/{groups.length}</span></span>
-        <div className="picker-quick">
-          <button type="button" disabled={w.busy} onClick={() => w.setDraft({ selected: groups.map(group => group.group_id) })}>Tất cả</button>
-          <button type="button" disabled={w.busy || !pending.length} onClick={() => w.setDraft({ selected: pending })}>Chưa xong ({pending.length})</button>
-          <button type="button" disabled={w.busy || !count} onClick={() => w.setDraft({ selected: [] })}>Bỏ chọn</button>
-        </div>
-      </div>
-      {groups.length > 24 && <Input aria-label="Tìm nhóm" placeholder="Tìm nhóm…" value={query} onChange={event => setQuery(event.target.value)} />}
-      <div className="picker-grid">
-        {visible.map(group => {
-          const state = status(group.group_id);
-          const on = selected.includes(group.group_id);
-          return (
-            <button key={group.group_id} type="button" aria-pressed={on} disabled={w.busy} className={`pick is-${state}`} title={group.state.last_error} onClick={() => toggle(group.group_id)}>
-              <span className="pick-box">{on && <Check className="size-3.5" aria-hidden="true" />}</span>
-              <span className="pick-label">{group.range_label || group.label}</span>
-              {statusIcon[state]}
-            </button>
-          );
-        })}
-      </div>
-      <p className="picker-legend"><span className="is-done"><Check className="size-3" aria-hidden="true" />đã xong</span><span className="is-error"><AlertCircle className="size-3" aria-hidden="true" />lỗi</span></p>
-    </div>
-  );
-}
-
-/** Selected group ids that still exist in the current workspace. */
-export function selectedIds(w: Workspace) {
-  const groups = w.state?.groups ?? [];
-  return w.draft.selected.filter(id => groups.some(group => group.group_id === id));
 }

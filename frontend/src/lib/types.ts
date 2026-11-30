@@ -65,26 +65,23 @@ export interface Group {
     [key: string]: unknown;
   };
 }
-export interface Grouping {
-  headings: {
-    number: number;
-    heading: string;
-    line: number;
-    start: number;
-    end: number;
-  }[];
-  groups: {
-    label?: string;
-    range_label: string;
-    chapters?: unknown[];
-    start: number;
-    end: number;
-  }[];
+export interface Chapters {
+  first: number | null;
+  last: number | null;
+  count: number;
+  expected_count: number;
+  requires_confirmation: boolean;
+  missing: number[];
+  gap_detail: string;
   warnings: string[];
-  requires_numeric_boundaries: boolean;
-  numeric_available: boolean;
-  confirmation_fingerprint: string;
-  error?: string;
+  error?: string | null;
+  fingerprint: string;
+}
+export interface Story {
+  chapters: Chapters | null;
+  suggested_title: string;
+  library: { path: string; ok: boolean; error: string };
+  session_name: string | null;
 }
 export interface Snapshot {
   title: string;
@@ -105,7 +102,7 @@ export interface Snapshot {
     { status?: string; message?: string; [key: string]: unknown }
   >;
   diagnostics: { message: string; severity?: string; [key: string]: unknown }[];
-  grouping: Grouping;
+  story: Story;
   outputs: OutputFile[];
   session_id: string | null;
   ui_state: JsonObject;
@@ -133,11 +130,14 @@ export interface LogLine {
   level: string;
   message: string;
 }
+export type SessionStatus = "ready" | "running" | "tts_incomplete" | "video_done";
 export interface Session {
   id: string;
+  name: string;
   title: string;
   updated_at: string;
-  step: string | number;
+  status: SessionStatus;
+  folder: string;
 }
 export type Settings = Record<
   string,
@@ -145,34 +145,27 @@ export type Settings = Record<
 >;
 export type Screen =
   | "input"
-  | "normalize"
-  | "tts"
-  | "video"
+  | "options"
+  | "run"
   | "youtube"
   | "sessions"
   | "settings";
 export interface Draft {
   screen: Screen;
-  paths: string;
-  sort: "natural" | "selection" | "name";
+  path: string;
   title: string;
-  groupSize: number;
   text: string;
   thumbnail: string;
   cover: string;
   qr: string;
-  selected: string[];
+  /** Chapter fingerprint the user confirmed when numbering has gaps. */
+  confirmed: string;
   metadata: Metadata;
   tagsText: string;
   tagsEdited: boolean;
-  titles: Record<string, string>;
   chunkEdits: Record<string, string>;
   settings: Settings | null;
   settingsJson: string | null;
-}
-export interface JobStep {
-  action: string;
-  options?: JsonObject;
 }
 export interface Workspace {
   state: Snapshot | null;
@@ -188,8 +181,6 @@ export interface Workspace {
   dismissNotice: () => void;
   connection: "connecting" | "connected" | "reconnecting";
   run: (action: string, options?: JsonObject) => Promise<Job | undefined>;
-  runSteps: (steps: JobStep[]) => Promise<void>;
-  chainLeft: number;
   perform: <T>(
     operation: () => Promise<T>,
     success?: string,

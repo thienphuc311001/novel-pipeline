@@ -1,7 +1,7 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { api, downloadUrl } from "@/lib/api";
-import type { Group, OutputFile, Workspace } from "@/lib/types";
+import type { OutputFile, Workspace } from "@/lib/types";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Checkbox } from "./ui/checkbox";
@@ -207,27 +207,5 @@ export function OutputDownloads({ files }: { files: OutputFile[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-export function GroupInspector({ workspace, children }: {
-  workspace: Workspace;
-  children: (group: Group) => ReactNode;
-}) {
-  const groups = workspace.state?.groups ?? [];
-  const [inspected, setInspected] = useState("");
-  const current = groups.find(group => group.group_id === inspected)
-    ?? groups.find(group => group.state.last_error || group.state.failures?.length)
-    ?? groups.find(group => workspace.draft.selected.includes(group.group_id))
-    ?? groups[0];
-  if (!current) return null;
-  return (
-    <div className="space-y-4">
-      <Field label="Kiểm tra nhóm">{id => (
-        <select id={id} className="select" value={current.group_id} onChange={event => setInspected(event.target.value)}>
-          {groups.map(group => <option key={group.group_id} value={group.group_id}>{group.label}{group.state.last_error || group.state.failures?.length ? " · có lỗi" : ""}</option>)}
-        </select>
-      )}</Field>
-      <div key={current.group_id} className="space-y-4">{children(current)}</div>
-    </div>
   );
 }
