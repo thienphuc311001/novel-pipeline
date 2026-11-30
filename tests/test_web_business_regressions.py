@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import threading
 import time
@@ -16,10 +17,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from config.settings import DEFAULT_TTS_VOICE, Settings
+from config.settings import Settings
 from media.youtube import UploadMetadata
 from pipeline.document import PipelineStateError
-from tests.test_chapter_groups import numeric_source
 from tests.test_youtube import COMPLETE, SESSION_URI, START, Response, ScriptedSession
 from tests.web_only_support import (FakeAuth, FakeTtsClients, WebWorkspaceMixin, make_mp3, tts_clients,
                                     video_fingerprint, write_image, youtube_auth)
@@ -65,7 +65,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         """Run one TTS job whose every Edge-TTS request waits until the block exits."""
         started, release, gate = self.gate_tts(lambda text: True)
         with tts_clients(FakeTtsClients(make_mp3(self.root / "voice.mp3"), gate=gate)):
-            job_id = self.submit("tts", {"group_ids": list(group_ids)})
+            job_id = self.submit("tts", {})
             self.assertTrue(started.wait(30))
             try:
                 yield job_id
@@ -103,9 +103,9 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
     def many_line_tts_job(self, chapters):
         """One real group TTS job with one chunk (and one progress log line) per chapter."""
         self.import_story(self.chapter_story(chapters), name="Nhiều chương.txt")
-        ids = self.group_story(chapters, title="Nhiều chương")
+        ids = [self.unit_story(title="Nhiều chương").group_id]
         with tts_clients(FakeTtsClients(make_mp3(self.root / "voice.mp3", seconds=0.1))):
-            job = self.run_job("tts", {"group_ids": ids}, timeout=240)
+            job = self.run_job("tts", {}, timeout=240)
         return job, self.logs(job["id"])
 
     # YouTube helpers -------------------------------------------------------
@@ -117,7 +117,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
     def youtube_upload(self, group_ids, transport, **options):
         self.auth.transport = transport
         with youtube_auth(self.auth):
-            return self.run_job("upload", {"group_ids": list(group_ids), **options}, expect=None)
+            return self.run_job("upload", {**options}, expect=None)
 
     def upload_groups(self, group_ids, transport, auth=None, **options):
         """Configure OAuth, then upload with ``auth`` (or a fresh FakeAuth) and this transport."""
@@ -132,8 +132,8 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
 
     def youtube_videos(self, count=1):
         self.import_story()
-        ids = self.group_story(1)[:count]
-        self.video_ready(ids)
+        ids = [self.unit_story().group_id][:count]
+        self.video_ready()
         return ids
 
     def youtube_state(self, index=0):
@@ -161,118 +161,50 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
             yield created
 
     # Group batches (desktop GroupBatch rows) ------------------------------
-    def test_step3_active_ui_creates_groups_not_tts(self):
-        self.import_story()
-        preview = self.client.get("/api/grouping", params={"size": 10}).json()
-        self.assertEqual(len(preview["headings"]), 3)  # 'Detected chapters: 3'
-        with patch("cleaning.textclean.clean_text", side_effect=AssertionError("Forbidden in Step 3")):
-            ids = self.group_story(10)
-        self.assertEqual(len(ids), 1)
-        self.assertEqual(self.service.document.chunks, [])
-        group = self.state()["groups"][0]
-        self.assertNotIn("tts_plan", group["state"])
-        self.assertIn("Chương 1", group["chapters"][0]["heading"])
-        self.assertIn("Chương 1", Path(group["txt_path"]).read_text(encoding="utf-8"))
-
-    def test_step3_numeric_boundary_confirmation_and_unavailable_boundary(self):
-        # 620 is absent but 621 is a reliable group start, so a missing
-        # confirmation must not create files and approval uses numeric labels.
-        self.import_story(numeric_source({620}), "numeric.txt")
-        preview = self.client.get("/api/grouping", params={"size": 20}).json()
-        # 'Some chapter numbers are missing.' is the desktop wording for this preview state.
-        self.assertTrue(preview["requires_numeric_boundaries"])
-        self.assertTrue(any("Numbering gap" in warning for warning in preview["warnings"]), preview["warnings"])
-        self.assertIn("601-620", [row["range_label"] for row in preview["groups"]])
-        job = self.run_job("group", {"title": "Bắc Tống", "size": 20, "method": "numeric_boundaries"},
-                           expect="failed")
-        self.assertIn("confirmation", job["error"])
-        self.assertFalse(self.state()["groups"])
-        self.group_story(20, method="numeric_boundaries",
-                         confirmation_fingerprint=preview["confirmation_fingerprint"])
-        self.assertEqual([group["range_label"] for group in self.state()["groups"]],
-                         ["601-620", "621-640", "641-660", "661-680", "681-700"])
-
-        self.import_story(numeric_source({621}), "unavailable.txt")
-        preview = self.client.get("/api/grouping", params={"size": 20}).json()
-        self.assertIn("Missing required group-start heading", preview["error"])
-        self.assertEqual((preview["groups"], preview["numeric_available"]), ([], False))
-        job = self.run_job("group", {"title": "Bắc Tống", "size": 20, "method": "numeric_boundaries",
-                                     "confirmation_fingerprint": preview["confirmation_fingerprint"]},
-                           expect="failed")
-        self.assertIn("Missing required group-start heading", job["error"])
-        self.assertFalse(self.state()["groups"])
-
     def test_defaults_and_select_all_subset_snapshot(self):
         self.import_story()
-        ids = self.group_story()
+        ids = [self.unit_story().group_id]
         started, release, gate = self.gate_tts(lambda text: True)
         clients = FakeTtsClients(make_mp3(self.root / "voice.mp3"), gate=gate)
         with tts_clients(clients):
-            job_id = self.submit("tts", {"group_ids": [ids[0], ids[2]]})
+            job_id = self.submit("tts", {})
             self.assertTrue(started.wait(30))
-            self.service.settings.tts_voice = "modified after start"
-            response = self.client.put("/api/settings", json={"tts_voice": "vi-VN-NamMinhNeural"})
+            self.service.settings.tts_rate = 1
+            response = self.client.put("/api/settings", json={"tts_rate": 180})
             self.assertEqual(response.status_code, 409, response.text)
             release.set()
             job = self.wait(job_id)
         self.assertEqual(job["status"], "completed", job)
-        visited = []
-        for text, _ in clients.calls:
-            group_id = self.group_of(text, ids)
-            if not visited or visited[-1] != group_id:
-                visited.append(group_id)
-        self.assertEqual(visited, [ids[0], ids[2]])
         self.assertTrue(all(voice == "vi-VN-HoaiMyNeural" for _, voice in clients.calls))
         self.assertEqual(job["progress"]["done"], job["progress"]["total"])
-        self.assertEqual([row["group_id"] for row in job["result"]["groups"]], [ids[0], ids[2]])
-
-    def test_group_failure_continues_cancel_stops_future_groups(self):
-        self.import_story()
-        ids = self.group_story()
-        self.single_retry()
-        started, release, gate = self.gate_tts(lambda text: self.group_of(text, ids) == ids[1])
-        clients = FakeTtsClients(
-            make_mp3(self.root / "voice.mp3"), gate=gate,
-            fail=lambda text: RuntimeError("Group-specific failure") if self.group_of(text, ids) == ids[0] else None)
-        with tts_clients(clients):
-            job_id = self.submit("tts", {"group_ids": ids})
-            self.assertTrue(started.wait(30))
-            self.stop(job_id)
-            release.set()
-            job = self.wait(job_id)
-        self.assertEqual((job["status"], job["result"]["cancelled"]), ("failed", True), job)
-        visited = {self.group_of(text, ids) for text, _ in clients.calls}
-        self.assertEqual(visited, {ids[0], ids[1]})
-        self.assertEqual([(row["group_id"], row["status"]) for row in job["result"]["groups"]],
-                         [(ids[0], "failed"), (ids[1], "cancelled")])
-        failures = self.state()["groups"][0]["state"]["failures"]
-        self.assertIn("Group-specific failure", [row["error_message"] for row in failures])
+        self.assertEqual([row["group_id"] for row in job["result"]["groups"]], ids)
 
     def test_tts_incomplete_continues_and_resume_keeps_canonical_files(self):
         self.import_story()
-        ids = self.group_story()
+        ids = [self.unit_story().group_id]
         self.single_retry()
         before = [Path(group["txt_path"]).read_bytes() for group in self.state()["groups"]]
         clients = FakeTtsClients(make_mp3(self.root / "voice.mp3"),
                                  fail=lambda text: RuntimeError("service error") if "Trời mưa" in text else None)
         with tts_clients(clients):
-            job = self.run_job("tts", {"group_ids": ids}, expect="failed")
+            job = self.run_job("tts", {}, expect="failed")
             groups = self.state()["groups"]
-            self.assertEqual([group["state"]["tts_status"] for group in groups],
-                             ["TTS Incomplete", "Completed", "Completed"])
+            self.assertEqual([group["state"]["tts_status"] for group in groups], ["TTS Incomplete"])
             first = groups[0]
             self.assertFalse(Path(first["output_dir"], first["slug"] + "_audiobook.mp3").exists())
             self.assertFalse(Path(first["output_dir"], "audiobook.mp3").exists())
             self.assertTrue(first["state"]["failures"])
             self.assertEqual(before, [Path(group["txt_path"]).read_bytes() for group in groups])
-            self.assertEqual([row["status"] for row in job["result"]["groups"]], ["failed", "completed", "completed"])
+            self.assertEqual([row["status"] for row in job["result"]["groups"]], ["failed"])
             count = len(clients.calls)
-            self.run_job("tts", {"group_ids": [ids[1]]})
-            self.assertEqual(len(clients.calls), count)
+            # A rerun retries only the failed chunk; finished chunks are never synthesized again.
+            self.run_job("tts", {}, expect="failed")
+            self.assertEqual(len(clients.calls), count + 1)
+            self.assertIn("Trời mưa", clients.calls[-1][0])
             self.assertEqual(self.state()["groups"][0]["state"]["tts_status"], "TTS Incomplete")
             failed_order = first["state"]["failures"][0]["chunk_number"]
             count = len(clients.calls)
-            self.run_job("edit_chunk", {"group_id": ids[0], "order": failed_order, "text": "Corrected speech."})
+            self.run_job("edit_chunk", {"order": failed_order, "text": "Corrected speech."})
         first = self.state()["groups"][0]
         self.assertEqual(first["state"]["tts_status"], "Completed")
         self.assertEqual([text for text, _ in clients.calls[count:]], ["Corrected speech."])
@@ -280,30 +212,30 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
 
     def test_zero_audio_partial_merge_rejected_without_dialog(self):
         self.import_story()
-        ids = self.group_story()
+        ids = [self.unit_story().group_id]
         with tts_clients(FakeTtsClients(make_mp3(self.root / "voice.mp3"))) as clients:
-            job = self.run_job("merge_partial", {"group_ids": [ids[0]], "allow_partial": True}, expect="failed")
+            job = self.run_job("merge_partial", {"allow_partial": True}, expect="failed")
         self.assertEqual(clients.calls, [])
         self.assertIn("valid audio", job["result"]["groups"][0]["error"])
         self.assertFalse(Path(self.state()["groups"][0]["output_dir"], "audiobook.mp3").exists())
 
     def test_partial_merge_is_explicit_and_records_missing_numbers(self):
         self.import_story()
-        ids = self.group_story()
+        ids = [self.unit_story().group_id]
         self.single_retry()
         clients = FakeTtsClients(make_mp3(self.root / "voice.mp3"),
                                  fail=lambda text: None if text.startswith("Chương 1") else RuntimeError("missing"))
         with tts_clients(clients):
-            self.run_job("tts", {"group_ids": [ids[0]]}, expect="failed")
+            self.run_job("tts", {}, expect="failed")
             group = self.state()["groups"][0]
             manifest_path = Path(group["output_dir"], "audio_chunks", "manifest.json")
             chunks = json.loads(manifest_path.read_text())["ordered_chunks"]
             self.assertGreater(len(chunks), 1)
             response = self.client.post("/api/jobs", json={"action": "merge_partial",
-                                                           "options": {"group_ids": [ids[0]], "allow_partial": False}})
+                                                           "options": {"allow_partial": False}})
             self.assertEqual(response.status_code, 422, response.text)
             self.assertFalse(Path(group["output_dir"], "audiobook.mp3").exists())
-            self.run_job("merge_partial", {"group_ids": [ids[0]], "allow_partial": True})
+            self.run_job("merge_partial", {"allow_partial": True})
         state = self.state()["groups"][0]["state"]
         self.assertEqual(state["tts_status"], "Partial")
         self.assertEqual(state["excluded_chunks"], list(range(2, len(chunks) + 1)))
@@ -311,146 +243,32 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertTrue(manifest["partial_audiobook"])
         self.assertEqual(manifest["excluded_chunks"], state["excluded_chunks"])
 
-    def test_each_highlighted_group_uses_its_own_thumbnail_regardless_of_checks(self):
-        from PIL import Image
-
-        self.import_story()
-        ids = self.group_story()
-        covers = {}
-        for index, color in ((0, "red"), (2, "blue")):
-            covers[index] = write_image(self.root / f"{color}.png", (400, 600), color)
-            self.run_job("thumbnail", {"group_ids": [ids[index]], "image_path": str(self.root / f"{color}.png")})
-            self.assertEqual(self.state()["groups"][index]["state"]["thumbnail_source"], covers[index])
-        groups = self.state()["groups"]
-        for group, expected in ((groups[0], (254, 0, 0)), (groups[2], (0, 0, 254))):
-            with Image.open(Path(group["output_dir"]) / "thumbnail.jpg") as thumbnail:
-                self.assertEqual(thumbnail.size, (1280, 720))
-                self.assertEqual(thumbnail.format, "JPEG")
-                self.assertEqual(thumbnail.getpixel((10, 10)), expected)
-            self.assertIn("thumbnail", group["state"])
-        self.assertFalse(Path(groups[1]["output_dir"], "thumbnail.jpg").exists())
-        self.assertNotIn("thumbnail", groups[1]["state"])
-        self.run_job("thumbnail", {"group_ids": [ids[1]], "image_path": covers[2]})
-        self.assertIn("thumbnail", self.state()["groups"][1]["state"])
-        # The selected images survive an application restart and session restore.
-        session = self.client.post("/api/sessions", json={"ui": {}}).json()["id"]
-        self.close_app()
-        self.open_app()
-        self.assertEqual(self.client.post(f"/api/sessions/{session}/open").status_code, 200)
-        restored = self.state()["groups"]
-        self.assertEqual(restored[0]["state"]["thumbnail_source"], str((self.root / "red.png").resolve()))
-        self.assertEqual(restored[2]["state"]["thumbnail_source"], str((self.root / "blue.png").resolve()))
-
-    def test_damaged_group_does_not_block_entry_or_other_batch_jobs(self):
-        self.import_story()
-        ids = self.group_story()
-        Path(self.state()["groups"][1]["txt_path"]).write_bytes(b"changed")
-        self.assertEqual(self.client.get("/api/state").status_code, 200)
-        with tts_clients(FakeTtsClients(make_mp3(self.root / "voice.mp3"))) as clients:
-            job = self.run_job("tts", {"group_ids": ids}, expect="failed")
-        visited = []
-        for text, _ in clients.calls:
-            group_id = self.group_of(text, ids)
-            if not visited or visited[-1] != group_id:
-                visited.append(group_id)
-        self.assertEqual(visited, [ids[0], ids[2]])
-        summary = job["result"]["groups"]
-        self.assertIn("externally modified", summary[1]["error"])
-        self.assertEqual(len(summary), 3)
-
-    def test_step3_can_delete_any_group_and_refresh_later_stages(self):
-        self.import_story()
-        ids = self.group_story()
-        damaged = self.state()["groups"][2]
-        Path(damaged["txt_path"]).write_bytes(b"changed")
-        response = self.client.get("/api/state")
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(len(response.json()["groups"]), 3)
-        self.run_job("delete_group", {"group_id": ids[2]})
-        remaining = self.state()["groups"]
-        self.assertEqual(len(remaining), 2)
-        self.assertNotIn(ids[2], [group["group_id"] for group in remaining])
-        self.assertTrue(Path(damaged["txt_path"]).exists())
-        document = self.service.document
-        self.assertEqual(document.require_chapter_groups(), document.chapter_groups)
-        for group_id in ids[:2]:
-            self.run_job("delete_group", {"group_id": group_id})
-        response = self.client.get("/api/state")
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json()["groups"], [])
-
-    def test_step4_busy_blocks_image_selection_and_group_deletion(self):
-        self.import_story()
-        ids = self.group_story()
-        started, release, gate = self.gate_tts(lambda text: True)
-        cover = write_image(self.root / "cover.png", (400, 600), "red")
-        with tts_clients(FakeTtsClients(make_mp3(self.root / "voice.mp3"), gate=gate)):
-            job_id = self.submit("tts", {"group_ids": [ids[0]]})
-            self.assertTrue(started.wait(30))
-            for action, options in (("thumbnail", {"group_ids": [ids[1]], "image_path": cover}),
-                                    ("delete_group", {"group_id": ids[1]})):
-                response = self.client.post("/api/jobs", json={"action": action, "options": options})
-                self.assertEqual(response.status_code, 409, response.text)
-            release.set()
-            self.assertEqual(self.wait(job_id)["status"], "completed")
-        groups = self.state()["groups"]
-        self.assertEqual(len(groups), 3)
-        self.assertNotIn("thumbnail_source", groups[1]["state"])
-
     def test_progress_visible_and_busy_blocks_other_stages(self):
         self.import_story()
-        ids = self.group_story()
+        ids = [self.unit_story().group_id]
         started, release, gate = self.gate_tts(lambda text: "Trời mưa" in text)
         with tts_clients(FakeTtsClients(make_mp3(self.root / "voice.mp3"), gate=gate)):
-            job_id = self.submit("tts", {"group_ids": ids})
+            job_id = self.submit("tts", {})
             self.assertTrue(started.wait(30))
             deadline = time.monotonic() + 30
             while self.client.get(f"/api/jobs/{job_id}").json()["progress"]["done"] < 500:
                 self.assertLess(time.monotonic(), deadline)
                 time.sleep(0.01)
             progress = self.client.get(f"/api/jobs/{job_id}").json()["progress"]
-            self.assertEqual((progress["done"], progress["total"]), (500, 3000))
-            self.assertEqual(progress["done"] % 1000, 500)  # current group 500‰
-            self.assertEqual(round(progress["done"] * 1000 / progress["total"]), 167)
+            # One unit is 1000‰; five of its six chunks finished before the gated "Trời mưa" chunk.
+            self.assertEqual((progress["done"], progress["total"]), (833, 1000))
             source = self.root / "input" / "Bắc Tống.txt"
-            for action, options in (("import", {"paths": [str(source)]}), ("group", {"title": "Bắc Tống", "size": 1}),
-                                    ("video", {"group_ids": [ids[0]]})):
+            for action, options in (("import", {"paths": [str(source)]}), ("load", {"path": str(source)}),
+                                    ("video", {})):
                 response = self.client.post("/api/jobs", json={"action": action, "options": options})
                 self.assertEqual(response.status_code, 409, response.text)
             release.set()
             self.assertEqual(self.wait(job_id)["status"], "completed")
 
-    def test_upload_metadata_frozen_individually_completed_skipped(self):
-        self.import_story()
-        ids = self.group_story()
-        frozen = UploadMetadata("Frozen title", description="saved")
-        first = Path(self.state()["groups"][0]["output_dir"], "youtube_upload.json")
-        first.write_text(json.dumps({"schema_version": 1, "status": "completed", "video_id": "abc123",
-                                     "channel_id": "channel1", "metadata": frozen.__dict__}))
-        self.video_ready(ids[1:])
-        transport = ScriptedSession(START, COMPLETE, Response(), START, COMPLETE, Response())
-        job = self.upload_groups(ids, transport,
-                           metadata={"description": "New shared description", "contains_synthetic_media": True},
-                           titles={ids[1]: "Individual second title"})
-        self.assertEqual(job["status"], "completed", job)
-        rows = {row["group_id"]: row for row in job["result"]["groups"]}
-        saved = json.loads(first.read_text())["metadata"]
-        self.assertEqual(saved["title"], "Frozen title")
-        self.assertEqual(saved["description"], "saved")
-        self.assertFalse(saved["contains_synthetic_media"])
-        created = [call[2]["json"] for call in transport.calls if "json" in call[2]]
-        self.assertEqual(len(created), 2)
-        self.assertEqual(created[0]["snippet"]["title"], "Individual second title")
-        self.assertEqual(created[0]["snippet"]["description"], "New shared description")
-        self.assertTrue(created[0]["status"]["containsSyntheticMedia"])
-        self.assertTrue(created[1]["status"]["containsSyntheticMedia"])
-        self.assertEqual(rows[ids[0]]["status"], "skipped")  # 'already uploaded'
-        self.assertEqual(rows[ids[0]]["youtube"]["metadata"]["title"], "Frozen title")  # 'using saved metadata'
-
     def auth_failure_batch(self):
         self.import_story()
-        ids = self.group_story()
-        self.video_ready(ids[:1])
+        ids = [self.unit_story().group_id]
+        self.video_ready()
         return ids, self.upload_groups(ids, ScriptedSession(Response(401)))
 
     def test_auth_failure_stops_batch_before_later_groups(self):
@@ -469,8 +287,8 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
 
     def paused_upload_batch(self):
         self.import_story()
-        ids = self.group_story()
-        self.video_ready(ids)
+        ids = [self.unit_story().group_id]
+        self.video_ready()
         group = self.state()["groups"][0]
         fingerprint = video_fingerprint(Path(group["output_dir"], f"{group['slug']}.mp4"))
         pending = UploadMetadata("Saved title", description="Frozen description")
@@ -486,21 +304,19 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         paused = self.upload_groups(ids, ScriptedSession(Response(401)), auth)
         return ids, auth, state_path, paused
 
-    def test_rerun_after_auth_failure_keeps_frozen_metadata_and_applies_shared_edits(self):
+    def test_rerun_after_auth_failure_keeps_frozen_metadata(self):
         ids, auth, state_path, paused = self.paused_upload_batch()
         self.assertIn("Reconnect", paused["result"]["groups"][0]["error"])
         self.assertEqual(json.loads(state_path.read_text())["metadata"]["description"], "Frozen description")
-        # Shared edits while stopped, then the batch continues after reconnecting.
-        transport = ScriptedSession(COMPLETE, Response(), START, COMPLETE, Response(), START, COMPLETE, Response())
+        # Edits made while stopped do not replace the metadata of the upload already under way.
+        transport = ScriptedSession(COMPLETE, Response())
         job = self.upload_groups(ids, transport, auth,
                            metadata={"description": "Changed while paused", "contains_synthetic_media": True})
         self.assertEqual(job["status"], "completed", job)
         saved = json.loads(state_path.read_text())["metadata"]
         self.assertEqual(saved["description"], "Frozen description")
         self.assertFalse(saved["contains_synthetic_media"])
-        created = [call[2]["json"] for call in transport.calls if "json" in call[2]]
-        self.assertEqual([row["snippet"]["description"] for row in created], ["Changed while paused"] * 2)
-        self.assertTrue(all(row["status"]["containsSyntheticMedia"] for row in created))
+        self.assertEqual([call for call in transport.calls if "json" in call[2]], [])
 
     @unittest.expectedFailure  # Gap G3: web marks the job 'failed'; no paused state to resume.
     def test_paused_batch_shared_edits_affect_only_unstarted_sessions(self):
@@ -508,44 +324,19 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         # The first batch must pause (not fail) so it can be resumed.
         self.assertEqual(paused["status"], "paused", paused)
 
-    def test_sequential_upload_engine_continues_after_group_failure(self):
-        self.import_story()
-        ids = self.group_story()
-        self.video_ready(ids[:2])
-        job = self.upload_groups(ids[:2], ScriptedSession(Response(403), START, COMPLETE, Response()))
-        summary = job["result"]["groups"]
-        self.assertEqual(summary[0]["status"], "failed")  # 'Failed'
-        self.assertEqual(summary[1]["status"], "completed")
-        groups = self.state()["groups"]
-        self.assertEqual(json.loads(Path(groups[1]["output_dir"], "youtube_upload.json").read_text())["video_id"],
-                         "abc123")
-        self.assertFalse(Path(groups[2]["output_dir"], "youtube_upload.json").exists())
-
-    def test_video_current_output_skip_and_sequential_subset(self):
-        self.import_story()
-        ids = self.group_story()
-        self.video_ready([ids[1]])
-        cover, qr = self.page_inputs()
-        job = self.run_job("video", {"group_ids": [ids[1]], "cover_image": cover, "qr_image": qr}, timeout=240)
-        self.assertEqual([(row["group_id"], row["status"]) for row in job["result"]["groups"]],
-                         [(ids[1], "skipped")])
-        groups = self.state()["groups"]
-        self.assertEqual([bool(list(Path(group["output_dir"]).glob("*.mp4"))) for group in groups],
-                         [False, True, False])
-
     def test_video_refuses_to_start_without_both_page_inputs(self):
         self.import_story()
-        ids = self.group_story()
-        self.media_ready(ids[:1])
+        ids = [self.unit_story().group_id]
+        self.media_ready()
         cover, qr = self.page_inputs()
         for options in ({}, {"cover_image": cover}):
-            self.run_job("video", {"group_ids": [ids[0]], **options}, expect="failed")
+            self.run_job("video", {**options}, expect="failed")
             group = self.state()["groups"][0]
             self.assertNotIn("video", group["state"])
             self.assertFalse(list(Path(group["output_dir"]).glob("*.mp4")))
         self.assertTrue(all(job["status"] in {"completed", "failed", "cancelled"}
                             for job in self.client.get("/api/jobs").json()))  # not busy
-        self.run_job("video", {"group_ids": [ids[0]], "cover_image": cover, "qr_image": qr}, timeout=240)
+        self.run_job("video", {"cover_image": cover, "qr_image": qr}, timeout=240)
         self.assertIn("video", self.state()["groups"][0]["state"])
 
     def test_video_process_group_refuses_without_inputs_and_records_them_after(self):
@@ -553,13 +344,13 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         from media.visuals import available_images
 
         self.import_story()
-        ids = self.group_story()
-        self.media_ready(ids[:1])
+        ids = [self.unit_story().group_id]
+        self.media_ready()
         self.assertEqual(self.state()["groups"][0]["state"]["tts_status"], "Completed")
-        refused = self.run_job("video", {"group_ids": [ids[0]]}, expect="failed")
+        refused = self.run_job("video", {}, expect="failed")
         self.assertNotIn("video", self.state()["groups"][0]["state"])
         cover, qr = self.page_inputs()
-        self.run_job("video", {"group_ids": [ids[0]], "cover_image": cover, "qr_image": qr}, timeout=240)
+        self.run_job("video", {"cover_image": cover, "qr_image": qr}, timeout=240)
         group = self.state()["groups"][0]
         folder = Path(group["output_dir"])
         record = json.loads((folder / "visuals.json").read_text())
@@ -578,8 +369,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         source = self.import_story(normalize=False)
         jobs = {"import": self.client.get("/api/jobs").json()[0]["id"]}
         jobs["normalize"] = self.run_job("normalize")["id"]
-        ids = self.group_story(1)
-        jobs["group"] = self.client.get("/api/jobs").json()[0]["id"]
+        ids = [self.unit_story().group_id]
         failed = self.run_job("import", {"paths": [str(source.with_name("không có.txt"))]}, expect="failed")
         jobs["failed import"] = failed["id"]
         self.assertTrue(ids)
@@ -591,7 +381,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
             self.assertEqual([row["sequence"] for row in rows], list(range(1, len(rows) + 1)))
             self.assertEqual(rows[0]["message"], action.split()[-1])
             self.assertEqual(self.logs(job_id), rows)  # Repeated reads do not consume lines.
-        self.assertEqual(self.logs(jobs["group"])[-1]["message"], "Đã hoàn thành")
+        self.assertEqual(self.logs(jobs["normalize"])[-1]["message"], "Đã hoàn thành")
         failure = self.logs(jobs["failed import"])
         self.assertEqual(failure[-1]["level"], "error")
         self.assertEqual(failure[-1]["message"], failed["error"])
@@ -607,7 +397,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
 
     def test_reading_job_logs_preserves_busy_state(self):
         self.import_story()
-        ids = self.group_story(1)
+        ids = [self.unit_story().group_id]
         with self.gated_tts(ids[:1]) as job_id:
             before = self.state()
             for _ in range(3):
@@ -664,35 +454,32 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
     def test_collects_changed_values(self):
         response = self.put_settings({
             "zero_pad": 4, "quote_mode": "keep", "symbol_map": {"%": " phần trăm "},
-            "tts_voice": "vi-VN-HoaiMyNeural",
+            "tts_rate": 180,
         })
         self.assertEqual(response.status_code, 200, response.text)
         for updated in (response.json(), self.settings_json(), Settings.load(self.config_dir / "config.json").to_dict()):
             self.assertEqual(updated["zero_pad"], 4)
             self.assertEqual(updated["quote_mode"], "keep")
             self.assertEqual(updated["symbol_map"], {"%": " phần trăm "})
-            self.assertEqual(updated["tts_voice"], "vi-VN-HoaiMyNeural")
+            self.assertEqual(updated["tts_rate"], 180)
 
-    def test_blank_saved_voice_uses_default_and_dialog_rejects_empty_edit(self):
-        for saved in ("", "   "):
-            self.close_app()
-            (self.config_dir / "config.json").write_text(
-                json.dumps({**self.saved_config(), "tts_voice": saved}), encoding="utf-8")
-            self.open_app()
-            self.assertEqual(self.settings_json()["tts_voice"], DEFAULT_TTS_VOICE)
-
+    def test_saved_voice_is_ignored_and_voice_edits_are_rejected(self):
+        self.close_app()
+        (self.config_dir / "config.json").write_text(
+            json.dumps({**self.saved_config(), "tts_voice": "vi-VN-NamMinhNeural"}), encoding="utf-8")
+        self.open_app()
+        self.assertNotIn("tts_voice", self.settings_json())
         before = (self.config_dir / "config.json").read_bytes()
-        response = self.put_settings({"tts_voice": "   "})
-        self.assertEqual(response.status_code, 422, response.text)
-        self.assertIn("TTS voice cannot be empty", response.json()["detail"])
-        self.assertEqual(self.settings_json()["tts_voice"], DEFAULT_TTS_VOICE)
+        for key in ("tts_voice", "channel_intro_voice"):
+            response = self.put_settings({key: "vi-VN-NamMinhNeural"})
+            self.assertEqual(response.status_code, 422, response.text)
         self.assertEqual((self.config_dir / "config.json").read_bytes(), before)
 
     def test_step3_title_history_can_be_remembered_and_removed(self):
         self.assertEqual(self.put_settings({"title_history": ["Old Novel"]}).status_code, 200)
         self.assertEqual(self.settings_json()["title_history"][0], "Old Novel")
         self.import_story()
-        self.group_story(1, title="New Novel")
+        [self.unit_story(title="New Novel").group_id]
         self.assertEqual(self.settings_json()["title_history"], ["New Novel", "Old Novel"])
         self.assertEqual(self.saved_config()["title_history"], ["New Novel", "Old Novel"])
 
@@ -717,8 +504,8 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         response = self.put_settings({"symbol_map": {"%": " phần trăm "}, "remove_html": True})
         self.assertEqual(response.status_code, 200, response.text)
         self.import_story("Chương 1\n<p>Giá trị 10%</p>", name="Giá trị.txt")
-        ids = self.group_story(1, title="Giá trị")
-        self.run_job("prepare", {"group_ids": ids})
+        ids = [self.unit_story(title="Giá trị").group_id]
+        self.run_job("prepare", {})
         plan = self.state()["groups"][0]["state"]["tts_plan"]
         chunk_text = "\n".join(chunk["text"] for chunk in plan["chunks"])
 
@@ -726,7 +513,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertIn("10%", chunk_text)  # TTS profile disables global symbol expansion.
 
     # Step 2 --------------------------------------------------------------
-    def test_step2_is_grouping_and_preserves_chinese_text(self):
+    def test_step2_preserves_chinese_text(self):
         self.import_story("Chương 1\n中文 修炼者.", name="Novel.txt", normalize=False)
         self.run_job("normalize")
         self.run_job("edit", {"text": "Chương 1\n中文 修炼者."})
@@ -734,23 +521,25 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertTrue(state["stages"]["normalize"]["ok"])
         self.assertEqual(state["text"], "Chương 1\n中文 修炼者.")
         self.assertEqual(self.service.document.require_grouping_input(), "Chương 1\n中文 修炼者.")
-        preview = self.client.get("/api/grouping", params={"size": 1}).json()
-        self.assertFalse(preview.get("error"), preview)
-        self.assertEqual(len(preview["groups"]), 1)
+        chapters = self.state()["story"]["chapters"]
+        self.assertFalse(chapters.get("error"), chapters)
+        self.assertEqual((chapters["first"], chapters["last"]), (1, 1))
 
-        self.group_story(1, title="Novel")
+        [self.unit_story(title="Novel").group_id]
         group = self.state()["groups"][0]
-        self.assertTrue(Path(group["output_dir"]).resolve().is_relative_to(Path(state["input_directory"]).resolve()))
+        # Media lives in the library session folder, never next to the input (spec §2).
+        library = Path(os.environ["NOVEL_PIPELINE_LIBRARY_DIR"]).resolve()
+        self.assertEqual(Path(group["output_dir"]).resolve(), library / "novel" / "N01-01")
         group_text = Path(group["txt_path"]).read_text(encoding="utf-8")
         self.assertIn("中文 修炼者", group_text)
 
     # TTS failures/progress -------------------------------------------------
     def test_zero_successes_show_root_error_without_merge_dialog(self):
         self.import_story()
-        group_id = self.group_story(1)[0]
+        group_id = [self.unit_story().group_id][0]
         clients = FakeTtsClients(make_mp3(self.root / "voice.mp3"), fail=lambda text: ValueError("Invalid voice ''."))
         with tts_clients(clients):
-            job = self.run_job("tts", {"group_ids": [group_id]}, expect="failed")
+            job = self.run_job("tts", {}, expect="failed")
         self.assertTrue(clients.calls)
         row = job["result"]["groups"][0]
         self.assertEqual(row["status"], "failed")
@@ -764,7 +553,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertFalse((folder / "audiobook.mp3").exists())
         self.assertEqual(list(folder.rglob("*.mp3")), [])
         # Nothing succeeded, so no partial merge is offered or accepted.
-        merge = self.run_job("merge_partial", {"group_ids": [group_id], "allow_partial": True}, expect="failed")
+        merge = self.run_job("merge_partial", {"allow_partial": True}, expect="failed")
         self.assertIn("Partial merge requires both valid audio chunks and missing chunks",
                       merge["result"]["groups"][0]["error"])
         self.assertFalse((folder / "audiobook.mp3").exists())
@@ -773,14 +562,14 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         response = self.client.put("/api/settings", json={"tts_retry_count": 1})
         self.assertEqual(response.status_code, 200, response.text)
         self.import_story()
-        group_id = self.group_story(1)[0]
+        group_id = [self.unit_story().group_id][0]
         target = "Trời mưa rất to trên núi Thanh Vân"
 
         def fail(text):
             return TimeoutError("Timeout > 120s") if target in text else None
 
         with tts_clients(FakeTtsClients(make_mp3(self.root / "voice.mp3"), fail=fail)):
-            job = self.run_job("tts", {"group_ids": [group_id]}, expect="failed")
+            job = self.run_job("tts", {}, expect="failed")
         failures = self.group_state()["state"]["failures"]
         self.assertEqual(len(failures), 1, failures)
         failure = failures[0]
@@ -791,7 +580,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertTrue(any(f"Lỗi đoạn {failure['chunk_number']}: Timeout > 120s" in row["message"]
                             for row in self.logs(job["id"])))
         # Some chunks succeeded, so the explicit partial merge is available.
-        self.run_job("merge_partial", {"group_ids": [group_id], "allow_partial": True})
+        self.run_job("merge_partial", {"allow_partial": True})
         state = self.group_state()["state"]
         self.assertEqual(state["tts_status"], "Partial")
         self.assertEqual(state["excluded_chunks"], [failure["chunk_number"]])
@@ -800,8 +589,8 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         response = self.client.put("/api/settings", json={"tts_max_concurrency": 1})
         self.assertEqual(response.status_code, 200, response.text)
         self.import_story()
-        group_id = self.group_story(3)[0]
-        total = self.run_job("prepare", {"group_ids": [group_id]})["result"]["groups"][0]["chunk_count"]
+        group_id = [self.unit_story().group_id][0]
+        total = self.run_job("prepare", {})["result"]["groups"][0]["chunk_count"]
         self.assertGreaterEqual(total, 3)
         entered, release = threading.Event(), threading.Event()
         self.addCleanup(release.set)
@@ -815,7 +604,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         clients = FakeTtsClients(make_mp3(self.root / "voice.mp3"), gate=gate)
         label = self.group_state()["label"]
         with tts_clients(clients):
-            job_id = self.submit("tts", {"group_ids": [group_id]})
+            job_id = self.submit("tts", {})
             self.assertTrue(entered.wait(30))
             progress = self.client.get(f"/api/jobs/{job_id}").json()["progress"]
             self.assertEqual(progress, {"done": round((total - 1) / total * 1000), "total": 1000,
@@ -835,10 +624,10 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         from hashlib import sha256
 
         self.import_story()
-        group_id = self.group_story(1)[0]
-        self.media_ready([group_id])
+        group_id = [self.unit_story().group_id][0]
+        self.media_ready()
         # A later Step 3 thumbnail replaces the earlier one; Step 4 must use the current file.
-        self.media_ready([group_id], thumbnail_color=(200, 160, 20))
+        self.media_ready(thumbnail_color=(200, 160, 20))
         group = self.group_state()
         media = self.service.document.require_step4_outputs(group_id)
         folder = Path(group["output_dir"]).resolve()
@@ -850,9 +639,9 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         # Step 4 takes no separately uploaded thumbnail/audio; it only uses the group's outputs.
         for option in ("thumbnail_path", "audiobook_path"):
             response = self.client.post("/api/jobs", json={"action": "video", "options": {
-                "group_ids": [group_id], "cover_image": cover, "qr_image": qr, option: str(self.root / "x")}})
+                "cover_image": cover, "qr_image": qr, option: str(self.root / "x")}})
             self.assertEqual(response.status_code, 422, response.text)
-        job = self.run_job("video", {"group_ids": [group_id], "cover_image": cover, "qr_image": qr}, timeout=240)
+        job = self.run_job("video", {"cover_image": cover, "qr_image": qr}, timeout=240)
         self.assertIn(f"{group['label']}: Đang kiểm tra encoder FFmpeg thực tế…",
                       [row["message"] for row in self.logs(job["id"])])
         source = self.group_state()["state"]["video"]["source"]
@@ -870,29 +659,29 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertEqual(update, {"elapsed": 25.0, "percentage": 25.0, "speed": 5.0, "eta": 15.0})
 
         self.import_story()
-        group_id = self.group_story(1)[0]
-        self.media_ready([group_id])
+        group_id = [self.unit_story().group_id][0]
+        self.media_ready()
         cover, qr = self.page_inputs()
-        job = self.run_job("video", {"group_ids": [group_id], "cover_image": cover, "qr_image": qr}, timeout=240)
+        job = self.run_job("video", {"cover_image": cover, "qr_image": qr}, timeout=240)
         label = self.group_state()["label"]
         pattern = re.compile(rf"^{re.escape(label)}: Video: \d+\.\ds / \d+\.\ds · \d+\.\dx · còn \d+\.\ds$")
         self.assertTrue(any(pattern.match(row["message"]) for row in self.logs(job["id"])))
         video = Path(self.group_state()["state"]["video"]["path"])
         self.assertTrue(video.is_file())
         # Recording a new thumbnail withdraws the finished video's authority.
-        self.run_job("thumbnail", {"group_ids": [group_id], "image_path": str(self.root / "thumb-source.png")})
+        self.run_job("thumbnail", {"image_path": str(self.root / "thumb-source.png")})
         self.assertNotIn("video", self.group_state()["state"])
         with self.assertRaises(PipelineStateError):
             self.service.document.require_step5_outputs(group_id)
 
     def test_create_video_is_blocked_until_both_page_images_are_added(self):
         self.import_story()
-        group_id = self.group_story(1)[0]
-        self.media_ready([group_id])
+        group_id = [self.unit_story().group_id][0]
+        self.media_ready()
         cover, _ = self.page_inputs()
         folder = Path(self.group_state()["output_dir"])
         for options, missing in (({}, "the 1:1 (left) image"), ({"cover_image": cover}, "the QR (right) image")):
-            job = self.run_job("video", {"group_ids": [group_id], **options}, expect="failed")
+            job = self.run_job("video", {**options}, expect="failed")
             self.assertIn(f"Missing {missing} for the video pages", job["result"]["groups"][0]["error"])
             messages = [row["message"] for row in self.logs(job["id"])]
             self.assertFalse(any("Rendering with" in message or "Prepared page" in message for message in messages))
@@ -902,15 +691,15 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
 
     def test_cancel_during_async_page_preparation_preserves_old_video(self):
         self.import_story(LONG_STORY, "Mưa dài.txt")
-        group_id = self.group_story(1, title="Mưa dài")[0]
-        self.media_ready([group_id])
+        group_id = [self.unit_story(title="Mưa dài").group_id][0]
+        self.media_ready()
         group = self.group_state()
         output = Path(group["output_dir"]) / f"{group['slug']}.mp4"
         self.assertEqual(Path(self.service.document.require_step4_outputs(group_id).video_path).resolve(),
                          output.resolve())
         output.write_bytes(b"previous completed video")
         cover, qr = self.page_inputs()
-        job_id = self.submit("video", {"group_ids": [group_id], "cover_image": cover, "qr_image": qr})
+        job_id = self.submit("video", {"cover_image": cover, "qr_image": qr})
         self.wait_for_log(job_id, "Prepared page 1/")
         self.stop(job_id)
         job = self.wait(job_id, timeout=120)
@@ -978,7 +767,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
 
     def test_continue_and_direct_navigation_share_automatic_inputs_and_metadata(self):
         self.youtube_ready()
-        ids = self.youtube_videos(2)
+        ids = self.youtube_videos()
         first_read = self.state()["groups"][0]
         connected = self.youtube_job("youtube_connect", ScriptedSession())
         account = connected["result"]["account"]
@@ -989,23 +778,17 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         media = self.service.document.require_step5_outputs(ids[0])
         self.assertEqual(Path(media.video_path).resolve(), Path(first_read["state"]["video"]["path"]).resolve())
         self.assertEqual(Path(media.thumbnail_path).parent.resolve(), Path(first_read["output_dir"]).resolve())
-        transport = ScriptedSession(START, COMPLETE, Response())
-        job = self.youtube_upload(ids[:1], transport)
-        self.assertEqual(job["status"], "completed", job)
-        self.assertEqual(transport.calls[0][2]["json"]["snippet"]["title"], "Bắc Tống | Chương 1")
-        self.assertEqual(transport.calls[1][2]["data"], Path(media.video_path).read_bytes())
-        self.assertEqual(transport.calls[2][2]["data"], Path(media.thumbnail_path).read_bytes())
-        # A changed Step 3 thumbnail makes the old video stale for every entry path.
+        # A changed thumbnail makes the old video stale for every entry path.
         image = write_image(self.root / "new-thumb.png", (1600, 900), (10, 200, 90))
-        self.run_job("thumbnail", {"group_ids": ids[1:], "image_path": image})
+        self.run_job("thumbnail", {"image_path": image})
         stale = ScriptedSession()
-        job = self.youtube_upload(ids[1:], stale)
+        job = self.youtube_upload(ids, stale)
         self.assertEqual(job["status"], "failed", job)
         self.assertEqual(job["result"]["groups"][0]["status"], "failed", job)
         self.assertEqual(stale.calls, [])
-        self.assertFalse(self.youtube_state(1))
+        self.assertFalse(self.youtube_state())
         with self.assertRaises(PipelineStateError):
-            self.service.document.require_step5_outputs(ids[1])
+            self.service.document.require_step5_outputs(ids[0])
 
     def test_progress_completion_copy_url_and_duplicate_confirmation(self):
         self.youtube_ready()
@@ -1043,7 +826,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
             START, Response(data={"id": "def456", "status": {"privacyStatus": "private"}}), Response())
         with youtube_auth(self.auth):
             response = self.client.post("/api/jobs", json={"action": "upload", "options": {
-                "group_ids": ids, "allow_duplicate": True}})
+                "allow_duplicate": True}})
             self.assertEqual(response.status_code, 202, response.text)
             confirmed = self.wait(response.json()["id"])
         self.assertEqual(confirmed["status"], "completed", confirmed)
@@ -1052,21 +835,16 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
 
     def test_ai_checkbox_uploads_both_values_and_restores_saved_choice(self):
         self.youtube_ready()
-        ids = self.youtube_videos(2)
-        transport = ScriptedSession(START, COMPLETE, Response(),
-                                    START, Response(data={"id": "def456", "status": {"privacyStatus": "private"}}),
-                                    Response())
-        job = self.youtube_upload(ids, transport, group_metadata={ids[1]: {"contains_synthetic_media": True}})
+        ids = self.youtube_videos()
+        transport = ScriptedSession(START, COMPLETE, Response())
+        job = self.youtube_upload(ids, transport, metadata={"contains_synthetic_media": True})
         self.assertEqual(job["status"], "completed", job)
         payloads = [call[2]["json"] for call in transport.calls if "json" in call[2]]
-        self.assertEqual([payload["status"]["containsSyntheticMedia"] for payload in payloads], [False, True])
-        for enabled, index in ((False, 0), (True, 1)):
-            with self.subTest(enabled=enabled):
-                self.assertIs(self.youtube_state(index)["metadata"]["contains_synthetic_media"], enabled)
+        self.assertEqual([payload["status"]["containsSyntheticMedia"] for payload in payloads], [True])
+        self.assertIs(self.youtube_state()["metadata"]["contains_synthetic_media"], True)
         # The saved choice is restored after an application restart.
         self.reopen()
-        self.assertIs(self.youtube_state(1)["metadata"]["contains_synthetic_media"], True)
-        self.assertIs(self.youtube_state(0)["metadata"]["contains_synthetic_media"], False)
+        self.assertIs(self.youtube_state()["metadata"]["contains_synthetic_media"], True)
 
     def test_partial_thumbnail_failure_retry_keeps_video_and_saved_state_on_reentry(self):
         self.youtube_ready()
@@ -1079,7 +857,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertTrue(saved["thumbnail_error"])
         self.assertEqual(job["result"]["groups"][0]["error"], saved["thumbnail_error"])
         retry = ScriptedSession(Response())
-        job = self.youtube_job("youtube_retry_thumbnail", retry, group_id=ids[0])
+        job = self.youtube_job("youtube_retry_thumbnail", retry)
         self.assertEqual(job["status"], "completed", job)
         self.assertEqual(len(retry.calls), 1)
         self.assertTrue(self.youtube_state()["thumbnail_uploaded"])
@@ -1111,7 +889,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         from media.youtube import UploadMetadata
 
         self.youtube_ready()
-        ids = self.youtube_videos(2)
+        ids = self.youtube_videos()
         group = self.state()["groups"][0]
         folder = Path(group["output_dir"])
         metadata = UploadMetadata(
@@ -1128,7 +906,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         (folder / "youtube_upload.json").write_text(json.dumps(state))
         self.auth.secret_store.set("resume-key", SESSION_URI)
         transport = ScriptedSession(COMPLETE, Response())
-        job = self.youtube_upload(ids[:1], transport,
+        job = self.youtube_upload(ids, transport,
                                   metadata={"title": "Unsaved edit must not replace resumed metadata"})
         self.assertEqual(job["status"], "completed", job)
         saved = self.youtube_state()
@@ -1137,16 +915,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         first = transport.calls[0]
         self.assertEqual(first[0], "PUT")
         self.assertEqual(first[2]["headers"]["Content-Range"], f"bytes */{state['total_bytes']}")
-
-        # Reusing the saved metadata restores the AI choice, but an explicit new
-        # upload still rejects its past publishing date.
-        restored = saved["metadata"]
-        self.assertTrue(restored["contains_synthetic_media"])
-        fresh = ScriptedSession()
-        job = self.youtube_upload(ids[1:], fresh, metadata=restored)
-        self.assertEqual(job["status"], "failed", job)
-        self.assertIn("future", job["result"]["groups"][0]["error"])
-        self.assertEqual(fresh.calls, [])
+        self.assertTrue(saved["metadata"]["contains_synthetic_media"])
 
     def test_api_worker_keeps_ui_responsive_and_cancel_saves_session(self):
         self.youtube_ready()
@@ -1164,7 +933,7 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
 
         self.auth.transport = ScriptedSession(START, slow_chunk)
         with youtube_auth(self.auth):
-            job_id = self.submit("upload", {"group_ids": ids})
+            job_id = self.submit("upload", {})
             try:
                 self.assertTrue(called.wait(10))
                 self.assertNotEqual(thread_ids[0], threading.get_ident())

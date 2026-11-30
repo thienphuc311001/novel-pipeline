@@ -41,9 +41,6 @@ def validate_settings(data: dict) -> Settings:
         raise ValueError("Symbol replacements must map text to text.")
     if values["min_chunk_chars"] > values["max_chunk_chars"]:
         raise ValueError("Minimum chunk size cannot exceed maximum chunk size.")
-    voice = values["tts_voice"].strip()
-    if not voice:
-        raise ValueError("TTS voice cannot be empty (for example: vi-VN-HoaiMyNeural).")
     if values["quote_mode"] not in {"keep", "strip", "remove"} or values["bracket_mode"] not in {"keep", "strip", "remove"}:
         raise ValueError("Quote/bracket mode must be keep, strip or remove.")
     if values["use_custom_chapter_regex"]:
@@ -53,6 +50,4 @@ def validate_settings(data: dict) -> Settings:
         TTSPreprocessConfig(**values["tts_preprocessing"])
     except TypeError as error:
         raise ValueError(f"Invalid TTS preprocessing options: {error}") from error
-    settings = Settings.from_dict(values)
-    settings.tts_voice = voice
-    return settings
+    return Settings.from_dict(values)

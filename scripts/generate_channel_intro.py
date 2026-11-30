@@ -19,14 +19,14 @@ from media.channel_intro import (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--voice", default="", help="Override TTS voice (default: settings tts_voice)")
+    parser.add_argument("--voice", default="", help="Override TTS voice (default: vi-VN-HoaiMyNeural)")
     parser.add_argument("--text", default="", help="Override intro text (default: fixed channel text)")
     parser.add_argument("--output", default="", help="Copy the cached MP3 to this path as well")
     args = parser.parse_args()
 
     settings = Settings.load()
     text = args.text.strip() or channel_intro_text(settings)
-    voice = args.voice.strip() or (args.voice.strip() if args.voice else "") or channel_intro_voice(settings) or settings.tts_voice
+    voice = args.voice.strip() or channel_intro_voice(settings)
     print(f"Text: {text}")
     print(f"Voice: {voice}")
     path = ensure_channel_intro_audio(text, voice)

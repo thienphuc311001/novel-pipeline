@@ -47,26 +47,28 @@ def validate_settings(data):
 
 
 # Required fields and optional fields follow the public service contract.
+# A story is one media unit, so media actions carry no group selection.
 _ACTIONS = {
-    "import": ({"paths": list[str]}, {"sort_mode": str}),
+    "import": ({"paths": list[str]}, {}),
+    "load": ({"path": str}, {}),
     "normalize": ({}, {}),
     "edit": ({"text": str}, {}),
-    "group": ({"title": str}, {"size": int, "method": str, "confirmation_fingerprint": str}),
-    "prepare": ({"group_ids": list[str]}, {}),
-    "thumbnail": ({"group_ids": list[str], "image_path": str}, {}),
-    "tts": ({"group_ids": list[str]}, {}),
-    "merge_partial": ({"group_ids": list[str], "allow_partial": bool}, {}),
-    "edit_chunk": ({"group_id": str, "order": int, "text": str}, {}),
-    "delete_group": ({"group_id": str}, {}),
-    "video": ({"group_ids": list[str]}, {"cover_image": str, "qr_image": str}),
-    "preview": ({"group_id": str}, {"cover_image": str, "qr_image": str}),
+    "make_video": ({"title": str, "thumbnail_image": str, "cover_image": str, "qr_image": str},
+                   {"confirmation_fingerprint": str}),
+    "prepare": ({}, {}),
+    "thumbnail": ({"image_path": str}, {}),
+    "tts": ({}, {}),
+    "merge_partial": ({"allow_partial": bool}, {}),
+    "edit_chunk": ({"order": int, "text": str}, {}),
+    "video": ({}, {"cover_image": str, "qr_image": str}),
+    "preview": ({}, {"cover_image": str, "qr_image": str}),
     "export": ({"format": str}, {}),
     "youtube_connect": ({}, {}),
     "youtube_disconnect": ({}, {}),
-    "upload": ({"group_ids": list[str]}, {"metadata": dict, "group_metadata": dict[str, dict], "titles": dict[str, str]}),
-    "youtube_metadata": ({"group_id": str, "metadata": dict}, {}),
-    "youtube_retry_thumbnail": ({"group_id": str}, {}),
-    "youtube_retry_playlist": ({"group_id": str, "playlist_id": str}, {}),
+    "upload": ({}, {"metadata": dict}),
+    "youtube_metadata": ({"metadata": dict}, {}),
+    "youtube_retry_thumbnail": ({}, {}),
+    "youtube_retry_playlist": ({"playlist_id": str}, {}),
 }
 
 
@@ -90,18 +92,16 @@ def validate_action(action, options):
             valid = _matches(value, annotation)
         if not valid:
             raise ValidationError(f"Kiểu dữ liệu tùy chọn không hợp lệ: {name}")
-    for name in ("paths", "group_ids"):
-        if name in options and (not options[name] or any(not value.strip() for value in options[name])):
-            raise ValidationError(f"Danh sách {name} không được để trống.")
-    if "group_id" in options and not options["group_id"].strip():
-        raise ValidationError("Phải chọn nhóm chương.")
-    if action == "import" and options.get("sort_mode", "natural") not in {"natural", "selection", "name"}:
-        raise ValidationError("Thứ tự nhập không hợp lệ.")
-    if action == "group":
-        if options.get("size", 20) < 1:
-            raise ValidationError("Số chương mỗi nhóm phải lớn hơn 0.")
-        if options.get("method", "detected_chapters") not in {"detected_chapters", "numeric_boundaries"}:
-            raise ValidationError("Phương pháp chia nhóm không hợp lệ.")
+    if action == "import" and (len(options["paths"]) != 1 or not options["paths"][0].strip()):
+        raise ValidationError("Chỉ chọn đúng một file bản thảo (TXT hoặc ZIP).")
+    if action == "load" and not options["path"].strip():
+        raise ValidationError("Chọn một file bản thảo (TXT hoặc ZIP).")
+    if action == "make_video":
+        if not options["title"].strip():
+            raise ValidationError("Nhập tên truyện.")
+        for name, label in (("thumbnail_image", "thumbnail"), ("cover_image", "ảnh bìa"), ("qr_image", "ảnh QR")):
+            if not options[name].strip():
+                raise ValidationError(f"Chọn {label}.")
     if action == "export" and options["format"] not in {"txt", "json", "zip"}:
         raise ValidationError("Định dạng xuất không hợp lệ.")
     if action == "merge_partial" and options["allow_partial"] is not True:
@@ -114,7 +114,7 @@ def validate_action(action, options):
 def validate_ui(ui):
     if not isinstance(ui, dict):
         raise ValidationError("Trạng thái giao diện phải là một đối tượng JSON.")
-    for name in ("tab", "group_size", "custom_size", "web_group_size"):
+    for name in ("tab",):
         if name in ui and type(ui[name]) is not int:
             raise ValidationError(f"Trạng thái giao diện không hợp lệ: {name}")
     for name in ("panels", "upload_titles", "upload_metadata", "group_upload_metadata", "web_panels", "web_upload_metadata", "web_group_metadata", "web_titles"):
@@ -123,8 +123,6 @@ def validate_ui(ui):
     for name in ("cover_image", "qr_image", "web_cover_image", "web_qr_image"):
         if name in ui and not isinstance(ui[name], str):
             raise ValidationError(f"Trạng thái giao diện không hợp lệ: {name}")
-    if ui.get("web_group_size", 1) < 1:
-        raise ValidationError("Số chương mỗi nhóm phải lớn hơn 0.")
     for name in ("panels", "web_panels"):
         for panel in ui.get(name, {}).values():
             if not isinstance(panel, dict) or not _matches(panel.get("checked", []), list[str]):

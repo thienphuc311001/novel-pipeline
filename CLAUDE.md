@@ -72,7 +72,7 @@ Run from repository root with the environment prepared per `INSTALL.md` (Python 
 ## Safety
 
 - Do not read or expose `.env`, secrets, tokens, API keys or credential-file contents.
-- Before importing tests, select a fresh temporary `NOVEL_PIPELINE_CONFIG_DIR`; never inherit an override pointing at real user configuration.
+- Before importing tests, select a fresh temporary `NOVEL_PIPELINE_CONFIG_DIR` and `NOVEL_PIPELINE_LIBRARY_DIR`; never inherit an override pointing at real user configuration or the real library (default `/mnt/Kingston/book/Novel`).
 - TTS processing must preserve original/canonical text and media provenance.
 - Keep the API local-only; it has no multi-user authentication. Offline tests, fixture media and browser smoke with fake providers do not establish real Edge-TTS/YouTube parity; report it as unverified.
 - Confirm dependencies and network requirements before broad test runs. Live provider checks must be within the authorized task.

@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from backend.app import create_app
 from config.settings import Settings
 from pipeline.service import PipelineService
-from pipeline.sessions import SessionStore
 from tests.test_web_jobs import ControlledService
 
 
@@ -21,11 +20,12 @@ class WebApiTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        environment = patch.dict(os.environ, {"NOVEL_PIPELINE_CONFIG_DIR": str(self.root / "config")})
+        (self.root / "library").mkdir()
+        environment = patch.dict(os.environ, {"NOVEL_PIPELINE_CONFIG_DIR": str(self.root / "config"),
+                                              "NOVEL_PIPELINE_LIBRARY_DIR": str(self.root / "library")})
         environment.start()
         self.addCleanup(environment.stop)
         self.service = PipelineService(Settings(channel_intro_enabled=False))
-        self.service.sessions = SessionStore(self.root / "sessions")
         self.dist = self.root / "dist"
         self.dist.mkdir()
         (self.dist / "index.html").write_text("<html>real built page</html>", encoding="utf-8")
@@ -87,7 +87,8 @@ class WebApiTests(unittest.TestCase):
         state = self.client.get("/api/state").json()
         self.assertEqual(state["input_directory"], str(first_path.parent))
         self.assertIn("Nội dung", state["original_text"])
-        self.assertTrue(state["session_id"])
+        # Importing names no session; make_video does (spec §2.4).
+        self.assertIsNone(state["session_id"])
 
     def test_failed_upload_removes_partial_directory_and_rejects_wrong_types(self):
         response = self.client.post("/api/inputs", files=[
@@ -151,8 +152,7 @@ class WebApiTests(unittest.TestCase):
                     ("PUT", "/api/settings", {}),
                     ("POST", "/api/sessions", {"ui": {}}),
                     ("POST", "/api/sessions/new", None),
-                    ("POST", "/api/sessions/" + "a" * 32 + "/open", None),
-                    ("GET", "/api/grouping?size=10", None),
+                    ("POST", "/api/sessions/bac_tong/BT01-02/open", None),
                 ]
                 for method, path, body in requests:
                     with self.subTest(path=path):

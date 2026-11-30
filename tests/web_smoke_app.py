@@ -216,6 +216,9 @@ def parse_arguments(argv=None):
     config = os.environ.get("NOVEL_PIPELINE_CONFIG_DIR", "")
     if not config or not _inside(Path(config).resolve(), arguments.fixture_root):
         parser.error("NOVEL_PIPELINE_CONFIG_DIR must be set inside --fixture-root")
+    library = os.environ.get("NOVEL_PIPELINE_LIBRARY_DIR", "")
+    if not library or not _inside(Path(library).resolve(), arguments.fixture_root):
+        parser.error("NOVEL_PIPELINE_LIBRARY_DIR must be set inside --fixture-root")
     if not (arguments.dist_dir / "index.html").is_file():
         parser.error("--dist-dir must contain the built index.html")
     if not 1 <= arguments.port <= 65535:

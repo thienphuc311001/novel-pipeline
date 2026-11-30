@@ -387,13 +387,13 @@ class HeadlessLegacyTests(WebWorkspaceMixin, unittest.TestCase):
         # Web TTS speaks the preprocessed group plan; a plan without valid provenance is rebuilt
         # from the upstream canonical text, which itself never changes.
         self.import_story(source, name='Truyện.txt')
-        ids = self.group_story(20, title='Truyện')
+        ids = [self.unit_story(title='Truyện').group_id]
         group = self.state()['groups'][0]
         canonical = self.group_files(group)
         mp3 = make_mp3(self.root / 'voice.mp3')
         clients = FakeTtsClients(mp3)
         with tts_clients(clients):
-            self.run_job('tts', {'group_ids': ids})
+            self.run_job('tts', {})
         spoken = '\n'.join(text for text, _voice in clients.calls)
         self.assertIn('Ngươi là ai? Ta không biết…', spoken)
         self.assertNotIn('biết.....', spoken)
@@ -403,7 +403,7 @@ class HeadlessLegacyTests(WebWorkspaceMixin, unittest.TestCase):
         tampered.pop('config')
         plan_path.write_text(json.dumps(tampered, ensure_ascii=False), encoding='utf-8')
         with tts_clients(FakeTtsClients(mp3)):
-            self.run_job('tts', {'group_ids': ids})
+            self.run_job('tts', {})
         self.assertEqual(json.loads(plan_path.read_text(encoding='utf-8')), plan)
         self.assertEqual(self.group_files(group), canonical)
         self.assertEqual(self.service.document.require_grouping_input(), self.state()['text'])
@@ -411,11 +411,11 @@ class HeadlessLegacyTests(WebWorkspaceMixin, unittest.TestCase):
     def test_large_preparation_worker_cancel_and_snapshot(self):
         source = 'Chương 1\n' + ('Ngươi là ai?Ta biết.\n' * 6000)
         self.import_story(source, name='Truyện.txt')
-        ids = self.group_story(20, title='Truyện')
+        ids = [self.unit_story(title='Truyện').group_id]
         group = self.state()['groups'][0]
         text, canonical = self.state()['text'], self.group_files(group)
         plan_path = Path(group['output_dir']) / 'tts_chunks.json'
-        job_id = self.submit('prepare', {'group_ids': ids})
+        job_id = self.submit('prepare', {})
         deadline = time.monotonic() + 30
         while not any(row['message'] == 'prepare' for row in self.logs(job_id)):
             self.assertLess(time.monotonic(), deadline)
@@ -429,15 +429,15 @@ class HeadlessLegacyTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertEqual(self.state()['text'], text)
         self.assertEqual(self.group_files(group), canonical)
         # A new run after cancellation prepares the complete plan.
-        self.run_job('prepare', {'group_ids': ids}, timeout=120)
+        self.run_job('prepare', {}, timeout=120)
         plan = self.state()['groups'][0]['state']['tts_plan']
         self.assertIn('Ngươi là ai? Ta biết.', '\n'.join(chunk['text'] for chunk in plan['chunks']))
         self.assertEqual(self.group_files(group), canonical)
 
     def change_preprocessing_after_video(self):
         self.import_story()
-        ids = self.group_story(20)
-        self.video_ready(ids)
+        ids = [self.unit_story().group_id]
+        self.video_ready()
         canonical = self.group_files(self.state()['groups'][0])
         response = self.client.put('/api/settings', json={
             'tts_preprocessing': {'url_policy': 'keep', 'sentence_per_line': True}})

@@ -63,13 +63,15 @@ def free_port():
 
 def child_env(base: Path, **extra):
     """Explicit allowlist; nothing is copied from the parent environment."""
-    for name in ("home", "tmp", "config", "xdg-config", "xdg-cache"):
+    for name in ("home", "tmp", "config", "library", "xdg-config", "xdg-cache"):
         (base / name).mkdir(parents=True, exist_ok=True)
     env = {
         "PATH": "/usr/bin:/bin", "HOME": str(base / "home"), "TMPDIR": str(base / "tmp"),
         "XDG_CONFIG_HOME": str(base / "xdg-config"), "XDG_CACHE_HOME": str(base / "xdg-cache"),
         "USER": "webonly", "LOGNAME": "webonly", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TZ": "UTC",
-        "NOVEL_PIPELINE_CONFIG_DIR": str(base / "config"), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1",
+        "NOVEL_PIPELINE_CONFIG_DIR": str(base / "config"),
+        # Never the owner's real library on /mnt/Kingston.
+        "NOVEL_PIPELINE_LIBRARY_DIR": str(base / "library"), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1",
         "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1", **extra,
     }
     leaked = [name for name in env if FORBIDDEN_ENV.match(name)]
@@ -350,23 +352,24 @@ class WebOnlyRuntimeTests(unittest.TestCase):
         original = story.read_bytes()
         record = self.base / "cli-imports.jsonl"
         run_base = self.base / "run"
+        # `run` needs the three images up front; it must refuse before touching anything.
+        refused = self.run_child(recorded_command("pipeline", "run", str(story), "--title", "Truyện thử"), run_base,
+                                 WEB_ONLY_IMPORT_RECORD=str(self.base / "refused.jsonl"))
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertIn("--thumbnail", refused.stderr)
         result = self.run_child(
-            recorded_command("pipeline", "run", str(story), "--title", "Truyện thử", "--group-size", "2", "--export", "json"),
+            recorded_command("pipeline", "action", "load", "--options", json.dumps({"path": str(story)})),
             run_base, WEB_ONLY_IMPORT_RECORD=str(record),
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
-        self.assertEqual([entry["action"] for entry in report["results"]], ["import", "normalize", "group", "export"])
-        self.assertEqual(len(report["results"][2]["group_ids"]), 3)
-        exported = Path(report["results"][3]["path"])
-        self.assertTrue(exported.is_relative_to(story.parent.resolve()), exported)
-        payload = json.loads(exported.read_text(encoding="utf-8"))
-        headings = [line for line in payload["text"].splitlines() if line.startswith("Chương")]
-        self.assertEqual(headings, [f"Chương {number}" for number in range(1, 6)])
-        self.assertIn("第3章", payload["text"])
+        self.assertEqual([entry["action"] for entry in report["results"]], ["load"])
+        chapters = report["results"][0]["chapters"]
+        self.assertEqual((chapters["first"], chapters["last"], chapters["requires_confirmation"]), (1, 5, False))
         self.assertEqual(story.read_bytes(), original)
-        self.assertTrue(report["session_id"])
-        self.assertTrue(any((run_base / "config").rglob("*.json")))
+        # Loading names nothing: the session appears only once make_video runs.
+        self.assertIsNone(report["session_id"])
+        self.assertFalse(any((run_base / "library").iterdir()))
         self.assert_qt_free_record(record)
 
 

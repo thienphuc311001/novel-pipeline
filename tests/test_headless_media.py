@@ -31,7 +31,7 @@ class HeadlessMediaTests(unittest.TestCase):
         self.document.normalized_revision = 1
         self.document.stage(StageKey.NORMALIZE).touch("fixture", "fixture")
         self.document.input_directory = str(self.root)
-        write_groups(self.document, self.settings, "Truyện", 1)
+        write_groups(self.document, self.settings, "Truyện", 2)
         self.cancel = threading.Event()
         self.updates = []
 
@@ -40,41 +40,11 @@ class HeadlessMediaTests(unittest.TestCase):
                              cancel_event=self.cancel,
                              progress=lambda *update: self.updates.append(update))
 
-    def test_empty_unknown_and_duplicate_selections_are_rejected(self):
-        first = self.document.chapter_groups[0].group_id
-        for ids in ([], ["missing"], [first, first]):
-            with self.subTest(ids=ids), self.assertRaises(PipelineStateError):
-                self.perform("prepare", {"group_ids": ids})
-
-    def test_broken_first_artifact_does_not_block_later_selected_group(self):
-        first, second = self.document.chapter_groups
-        Path(first.txt_path).write_text("tampered", encoding="utf-8")
-        result = self.perform("prepare", {"group_ids": [first.group_id, second.group_id]})
-        self.assertEqual(result["status"], "partial")
-        self.assertEqual([row["status"] for row in result["groups"]], ["failed", "completed"])
-        self.assertTrue((Path(second.output_dir) / "tts_chunks.json").is_file())
-
-    def test_stop_preserves_prepared_group_without_advertising_batch_success(self):
-        first, second = self.document.chapter_groups
-        def stop_after_first(done, total, message):
-            if done == 1000 and total == 2000:
-                self.cancel.set()
-        result = execute_media(
-            "prepare", self.document, self.settings,
-            {"group_ids": [first.group_id, second.group_id]},
-            cancel_event=self.cancel, progress=stop_after_first,
-        )
-        self.assertEqual(result["status"], "cancelled")
-        self.assertTrue(result["cancelled"])
-        self.assertEqual(result["groups"][0]["status"], "completed")
-        self.assertTrue((Path(first.output_dir) / "tts_chunks.json").is_file())
-        self.assertFalse((Path(second.output_dir) / "tts_chunks.json").exists())
-
     def test_partial_merge_requires_explicit_boolean_confirmation(self):
         group = self.document.chapter_groups[0]
         for confirmation in (None, False, 1, "true"):
             with self.subTest(confirmation=confirmation), self.assertRaises(PipelineStateError):
-                self.perform("merge_partial", {"group_ids": [group.group_id], "allow_partial": confirmation})
+                self.perform("merge_partial", {"allow_partial": confirmation})
         self.assertNotIn("audiobook", group.state)
 
     def test_cancellation_before_start_is_not_a_failure(self):
@@ -91,7 +61,7 @@ class HeadlessMediaTests(unittest.TestCase):
                                     chunks=[SimpleNamespace(order=1)], run=lambda: result)
         with patch("pipeline.media_service._processor", return_value=processor), \
                 patch("pipeline.media_service._merge") as merge:
-            value = self.perform("tts", {"group_ids": [group.group_id]})
+            value = self.perform("tts", {})
         self.assertEqual(value["status"], "partial")
         self.assertEqual(value["groups"][0]["status"], "failed")
         self.assertEqual(group.state["tts_status"], "TTS Incomplete")
@@ -102,10 +72,7 @@ class HeadlessMediaTests(unittest.TestCase):
         group = self.document.chapter_groups[0]
         saved = {"title": "Frozen", "privacy": "private", "publish_at": "2001-01-01T00:00:00Z", "tags": ["old"]}
         with patch("media.youtube.load_upload_state", return_value={"status": "cancelled", "metadata": saved}):
-            metadata = _upload_metadata(group, self.settings, {
-                "metadata": {"title": "Changed", "tags": ["new"]},
-                "group_metadata": {group.group_id: {"title": "Other"}},
-            })
+            metadata = _upload_metadata(group, self.settings, {"metadata": {"title": "Changed", "tags": ["new"]}})
         self.assertEqual(metadata.title, "Frozen")
         self.assertEqual(metadata.tags, ["old"])
         self.assertEqual(metadata.publish_at, saved["publish_at"])
@@ -117,18 +84,6 @@ class HeadlessMediaTests(unittest.TestCase):
         explicit = _upload_metadata(group, self.settings, {"metadata": {"tags": []}})
         self.assertEqual(automatic.tags, ["audio", "novel"])
         self.assertEqual(explicit.tags, [])
-
-    def test_per_group_upload_metadata_wins_over_shared_defaults(self):
-        group = self.document.chapter_groups[0]
-        with patch("media.youtube.load_upload_state", return_value={}):
-            metadata = _upload_metadata(group, self.settings, {
-                "metadata": {"description": "shared", "privacy": "private"},
-                "titles": {group.group_id: "title draft"},
-                "group_metadata": {group.group_id: {"title": "specific", "privacy": "unlisted"}},
-            })
-        self.assertEqual(metadata.title, "specific")
-        self.assertEqual(metadata.privacy, "unlisted")
-        self.assertEqual(metadata.description, "shared")
 
     def test_unexpected_youtube_exception_never_exposes_credentials(self):
         with patch("media.youtube_auth.YouTubeAuth.connect", side_effect=RuntimeError("https://secret-session/?access_token=PASSWORD")):
@@ -208,3 +163,18 @@ class HeadlessMediaTests(unittest.TestCase):
                          progress=lambda *update: None)
         self.assertFalse(partial.exists())
         self.assertEqual(target.read_bytes(), b"previous")
+
+
+class StoryUnitTests(unittest.TestCase):
+    def test_old_multi_group_document_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            document = PipelineDocument()
+            document.original_input_text = "x"
+            document.normalized_text = "Chương 1\nMột.\n\nChương 2\nHai.\n"
+            document.normalized_revision = 1
+            document.stage(StageKey.NORMALIZE).touch("fixture", "fixture")
+            document.input_directory = directory
+            write_groups(document, Settings(channel_intro_enabled=False), "Truyện", 1)
+            with self.assertRaisesRegex(PipelineStateError, "nhiều nhóm"):
+                execute_media("prepare", document, Settings(), {}, cancel_event=threading.Event(),
+                              progress=lambda *_: None)

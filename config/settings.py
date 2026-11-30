@@ -17,7 +17,8 @@ from typing import Any, Dict, List
 
 APP_DIR_NAME = "novel-pipeline-v2"
 CONFIG_FILE_NAME = "config.json"
-DEFAULT_TTS_VOICE = "vi-VN-HoaiMyNeural"
+# Narration and channel intro always use this voice; there is no setting.
+TTS_VOICE = "vi-VN-HoaiMyNeural"
 DEFAULT_CHANNEL_INTRO_TEXT = (
     "Chào mừng bạn đến với Ghiền Truyện Chữ. "
     "Đừng quên nhấn thích và đăng ký kênh để ủng hộ mình nhé."
@@ -159,12 +160,17 @@ class Settings:
     export_encoding: str = "utf-8"
     filename_template: str = "novel_{tag}"
     zip_include_manifest: bool = True
-    zip_folder_per_range: bool = False
+
+    # --- story library ----------------------------------------------------
+    # Every story gets <library_dir>/<story_slug>/<session_name>/; the folder
+    # must already exist (an unmounted drive is refused, never created).
+    library_dir: str = "/mnt/Kingston/book/Novel"
+    last_thumbnail_image: str = ""
+    last_cover_image: str = ""
 
     # --- tts --------------------------------------------------------------
     tts_preprocessing: Dict[str, Any] = field(default_factory=dict)
     tts_engine: str = "edge-tts"
-    tts_voice: str = DEFAULT_TTS_VOICE
     tts_rate: int = 175
     tts_max_concurrency: int = 60
     tts_timeout_seconds: int = 120
@@ -174,8 +180,6 @@ class Settings:
     # --- fixed channel intro (reused at the start of every audiobook/video) --
     channel_intro_enabled: bool = True
     channel_intro_text: str = DEFAULT_CHANNEL_INTRO_TEXT
-    # Empty means "follow tts_voice" so the intro matches the story voice.
-    channel_intro_voice: str = ""
 
     # --- thumbnail / video pages ------------------------------------------
     thumbnail_jpeg_quality: int = 95
@@ -221,11 +225,9 @@ class Settings:
         }
         if not isinstance(settings.tts_preprocessing, dict):
             settings.tts_preprocessing = {}
-        settings.tts_voice = str(settings.tts_voice or "").strip() or DEFAULT_TTS_VOICE
         if not isinstance(getattr(settings, "channel_intro_text", ""), str) or not settings.channel_intro_text.strip():
             settings.channel_intro_text = DEFAULT_CHANNEL_INTRO_TEXT
         settings.channel_intro_enabled = bool(getattr(settings, "channel_intro_enabled", True))
-        settings.channel_intro_voice = str(getattr(settings, "channel_intro_voice", "") or "").strip()
         return settings
 
     @classmethod
@@ -274,7 +276,6 @@ class Settings:
 
     def to_dict(self) -> Dict[str, Any]:
         data = {name: getattr(self, name) for name in self.__dataclass_fields__}
-        data["tts_voice"] = str(data.get("tts_voice") or "").strip() or DEFAULT_TTS_VOICE
         return data
 
     def save(self, path: Path | None = None) -> Path:

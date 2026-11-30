@@ -135,7 +135,10 @@ class WebWorkspaceMixin:
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.config_dir = self.root / "config"
-        environment = patch.dict(os.environ, {"NOVEL_PIPELINE_CONFIG_DIR": str(self.config_dir)})
+        self.library = self.root / "library"
+        self.library.mkdir()
+        environment = patch.dict(os.environ, {"NOVEL_PIPELINE_CONFIG_DIR": str(self.config_dir),
+                                              "NOVEL_PIPELINE_LIBRARY_DIR": str(self.library)})
         environment.start()
         self.addCleanup(environment.stop)
         if settings is None:
@@ -157,10 +160,8 @@ class WebWorkspaceMixin:
         from backend.app import create_app
         from config.settings import Settings
         from pipeline.service import PipelineService
-        from pipeline.sessions import SessionStore
 
         self.service = PipelineService(settings if settings is not None else Settings.load())
-        self.service.sessions = SessionStore(self.root / "sessions")
         self.client = TestClient(create_app(self.service, dist_dir=self.dist), base_url="http://127.0.0.1:8000")
         self.client.__enter__()
         return self.service
@@ -214,31 +215,38 @@ class WebWorkspaceMixin:
             self.run_job("normalize")
         return source
 
-    def group_story(self, size=1, title="Bắc Tống", **options):
-        job = self.run_job("group", {"title": title, "size": size, **options})
-        return job["result"]["group_ids"]
+    def unit_story(self, title="Bắc Tống", confirmation_fingerprint=""):
+        """The story's one media unit in the library session folder, without running media."""
+        manager = self.client.app.state.manager
+        unit, _, _ = manager._exclusive(lambda: self.service._prepare_unit(title, confirmation_fingerprint))
+        return unit
 
     def page_inputs(self):
         cover = write_image(self.root / "cover.png", (400, 400), (200, 30, 30))
         qr = write_image(self.root / "qr.png", (250, 250), (255, 255, 255))
         return cover, qr
 
-    def media_ready(self, group_ids, *, mp3=None, thumbnail_color=(30, 60, 200)):
-        """Real thumbnail + TTS (fake Edge-TTS client, real FFmpeg merge) for the given groups."""
+    def media_ready(self, *, mp3=None, thumbnail_color=(30, 60, 200)):
+        """Real thumbnail + TTS (fake Edge-TTS client, real FFmpeg merge) for the story unit."""
         mp3 = mp3 or make_mp3(self.root / "voice.mp3")
         source = write_image(self.root / "thumb-source.png", (1600, 900), thumbnail_color)
-        self.run_job("thumbnail", {"group_ids": list(group_ids), "image_path": source})
+        self.run_job("thumbnail", {"image_path": source})
         clients = FakeTtsClients(mp3)
         with tts_clients(clients):
-            self.run_job("tts", {"group_ids": list(group_ids)})
+            self.run_job("tts")
         return clients
 
-    def video_ready(self, group_ids, **media):
-        """Media plus a real rendered MP4 for each group (real FFmpeg encoder)."""
-        clients = self.media_ready(group_ids, **media)
+    def video_ready(self, **media):
+        """Media plus a real rendered MP4 for the story unit (real FFmpeg encoder)."""
+        clients = self.media_ready(**media)
         cover, qr = self.page_inputs()
-        self.run_job("video", {"group_ids": list(group_ids), "cover_image": cover, "qr_image": qr}, timeout=240)
+        self.run_job("video", {"cover_image": cover, "qr_image": qr}, timeout=240)
         return clients
+
+    def make_video_options(self, title="Bắc Tống", **extra):
+        cover, qr = self.page_inputs()
+        thumbnail = write_image(self.root / "thumb-source.png", (1600, 900), (30, 60, 200))
+        return {"title": title, "thumbnail_image": thumbnail, "cover_image": cover, "qr_image": qr, **extra}
 
 
 def video_fingerprint(video):

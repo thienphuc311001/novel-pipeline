@@ -13,18 +13,14 @@ from pipeline.service import PipelineService
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Novel Pipeline — Qt-free local processing")
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("run", help="Import, normalize, group and export a story")
-    run.add_argument("paths", nargs="+", help="TXT/ZIP files or local directories")
-    run.add_argument("--title", default="", help="Story title (default: first input filename)")
-    run.add_argument("--group-size", type=int, default=20)
-    run.add_argument("--sort", choices=("natural", "selection", "name"), default="natural")
-    run.add_argument("--prepare", action="store_true", help="Prepare real per-group TTS plans")
-    run.add_argument("--tts", action="store_true", help="Generate/resume all selected group audiobooks (online)")
-    run.add_argument("--thumbnail", default="", help="Cover image used for group thumbnails")
-    run.add_argument("--video", action="store_true", help="Render videos after generating/resuming TTS")
-    run.add_argument("--cover", default="", help="Required square page image for video")
-    run.add_argument("--qr", default="", help="Required QR image for video")
-    run.add_argument("--export", choices=("txt", "json", "zip"), default="txt")
+    run = commands.add_parser("run", help="One story file → one MP4 in the library")
+    run.add_argument("path", help="One TXT file or one ZIP archive")
+    run.add_argument("--title", required=True, help="Story title; names the library folder and session")
+    run.add_argument("--thumbnail", required=True, help="Thumbnail background image")
+    run.add_argument("--cover", required=True, help="Square page image for the video")
+    run.add_argument("--qr", required=True, help="QR image for the video")
+    run.add_argument("--confirm-gaps", action="store_true",
+                     help="Accept numbering gaps (split by chapter numbers) after reviewing them")
     action = commands.add_parser("action", help="Continue a saved workspace using an API action")
     action.add_argument("action", help="Action name: prepare, tts, video, upload, edit, export, …")
     action.add_argument("--session", help="Saved session ID; omitted for a new workspace")
@@ -46,7 +42,7 @@ def main(argv=None):
     def perform(name, options):
         result = service.perform(name, options, cancel_event=cancelled, progress=progress)
         results.append({"action": name, **result})
-        return not result.get("cancelled") and result.get("status") not in {"partial", "failed"}
+        return not result.get("cancelled") and result.get("status") not in {"partial", "failed", "tts_incomplete"}
 
     try:
         if args.command == "action":
@@ -57,27 +53,17 @@ def main(argv=None):
                 raise ValueError("--options must be a JSON object.")
             success = perform(args.action, options)
         else:
-            if args.video and (not args.tts or not args.thumbnail or not args.cover or not args.qr):
-                raise ValueError("--video requires --tts, --thumbnail, --cover and --qr.")
-            success = perform("import", {"paths": args.paths, "sort_mode": args.sort})
+            success = perform("load", {"path": args.path})
             if success:
-                success = perform("normalize", {})
-            if success:
-                preview = service.preview_grouping(args.group_size)
-                if preview["requires_numeric_boundaries"]:
-                    raise ValueError("Numbering gaps require reviewed numeric boundaries. Use the web preview, or saved-session group action with its confirmation fingerprint.")
-                success = perform("group", {"title": args.title or service.document.job_title, "size": args.group_size})
-            ids = [group.group_id for group in service.document.chapter_groups]
-            if success and args.thumbnail:
-                success = perform("thumbnail", {"group_ids": ids, "image_path": args.thumbnail})
-            if success and args.prepare:
-                success = perform("prepare", {"group_ids": ids})
-            if success and args.tts:
-                success = perform("tts", {"group_ids": ids})
-            if success and args.video:
-                success = perform("video", {"group_ids": ids, "cover_image": args.cover, "qr_image": args.qr})
-            if success:
-                success = perform("export", {"format": args.export})
+                chapters = results[-1].get("chapters") or {}
+                if chapters.get("requires_confirmation") and not args.confirm_gaps:
+                    raise ValueError(f"Chapter numbering has gaps ({chapters.get('gap_detail') or 'see warnings'}). "
+                                     "Review them, then rerun with --confirm-gaps.")
+                options = {"title": args.title, "thumbnail_image": args.thumbnail,
+                           "cover_image": args.cover, "qr_image": args.qr}
+                if chapters.get("requires_confirmation"):
+                    options["confirmation_fingerprint"] = chapters.get("fingerprint", "")
+                success = perform("make_video", options)
         if service.document.original_input_text or service.document.chapter_groups:
             service.save_session()
         print(json.dumps({"session_id": service.session_id, "results": results}, ensure_ascii=False, indent=2))

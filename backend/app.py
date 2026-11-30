@@ -166,10 +166,6 @@ def create_app(service=None, *, dist_dir=None):
     def state(request: Request):
         return manager(request).state()
 
-    @application.get("/api/grouping")
-    def grouping(request: Request, size: int = Query(default=20, ge=1)):
-        return manager(request).preview_grouping(size)
-
     @application.get("/api/settings")
     def settings(request: Request):
         return manager(request).settings()
@@ -256,7 +252,7 @@ def create_app(service=None, *, dist_dir=None):
     def new_session(request: Request):
         return manager(request).new_session()
 
-    @application.post("/api/sessions/{session_id}/open")
+    @application.post("/api/sessions/{session_id:path}/open")
     def open_session(request: Request, session_id: str):
         return manager(request).open_session(session_id)
 

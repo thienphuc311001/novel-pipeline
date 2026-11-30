@@ -83,16 +83,15 @@
   .icon-link.is-active { @apply bg-accent text-accent-foreground; }
 
   /* Stepper */
-  .stepper { @apply mx-auto flex max-w-3xl items-start justify-between gap-1 px-4 pt-6 pb-2; }
-  .step { @apply relative flex flex-1 flex-col items-center gap-1.5 text-center text-xs text-muted-foreground; }
-  .step:not(:last-child)::after { content:""; @apply absolute top-4 left-[calc(50%+1.25rem)] h-px w-[calc(100%-2.5rem)] bg-border; }
-  .step.is-done:not(:last-child)::after { @apply bg-primary/40; }
-  .step-dot { @apply relative z-10 flex size-8 items-center justify-center rounded-full border-2 border-border bg-card font-semibold tabular-nums transition-colors; }
-  .step:hover .step-dot { @apply border-primary/50; }
-  .step.is-done .step-dot { @apply border-primary/30 bg-accent text-primary; }
-  .step.is-current .step-dot { @apply border-primary bg-primary text-primary-foreground shadow-[0_0_0_4px_var(--accent)]; }
-  .step.is-current { @apply font-semibold text-foreground; }
-  .step-label small { @apply block text-[10px] font-normal tabular-nums text-muted-foreground; }
+  .run-steps { @apply grid grid-cols-2 gap-2 sm:grid-cols-4; }
+  .run-steps li { @apply flex items-center gap-2 rounded-lg border px-3 py-2 text-sm text-muted-foreground; }
+  .run-steps li.is-done { @apply border-primary/30 text-foreground; }
+  .run-steps li.is-current { @apply border-primary bg-accent font-semibold text-foreground; }
+  .run-dot { @apply flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-border bg-card text-xs font-semibold tabular-nums; }
+  .run-steps .is-done .run-dot { @apply border-primary/30 text-primary; }
+  .run-steps .is-current .run-dot { @apply border-primary bg-primary text-primary-foreground; }
+  .run-bar { @apply h-2 overflow-hidden rounded-full bg-muted; }
+  .run-bar > span { @apply block h-full rounded-full bg-primary transition-[width] duration-300 motion-reduce:transition-none; }
 
   /* Main column */
   .main { @apply mx-auto max-w-3xl space-y-4 px-4 py-4 outline-none; }
@@ -115,8 +114,7 @@
   .chips { @apply flex flex-wrap gap-2; }
   .chip { @apply inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-medium transition-colors hover:border-primary/50 disabled:opacity-50; }
   .chip[aria-checked="true"] { @apply border-primary bg-accent text-accent-foreground; }
-  .chip:focus-visible, .pick:focus-visible, .image-clear:focus-visible, .log-fab:focus-visible { @apply outline-2 outline-offset-2 outline-ring; }
-  .size-row { @apply flex flex-wrap items-end gap-3; }
+  .chip:focus-visible, .image-clear:focus-visible, .log-fab:focus-visible { @apply outline-2 outline-offset-2 outline-ring; }
 
   /* Upload */
   .dropzone { @apply relative flex min-h-36 flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border bg-muted/50 p-6 text-center transition-colors hover:border-primary hover:bg-accent; }
@@ -139,25 +137,6 @@
   .connect-card > svg { @apply size-6 shrink-0 text-[#c4302b]; }
   .connect-card .image-pick { @apply w-full sm:w-64; }
 
-  /* Group picker */
-  .picker { @apply space-y-3; }
-  .picker-head { @apply flex flex-wrap items-center justify-between gap-2; }
-  .picker-count { @apply ml-1 rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums text-muted-foreground; }
-  .picker-quick { @apply flex flex-wrap gap-1; }
-  .picker-quick button { @apply min-h-8 rounded-md px-2.5 text-xs font-medium text-primary hover:bg-accent disabled:text-muted-foreground disabled:opacity-60; }
-  .picker-grid { @apply grid max-h-80 grid-cols-2 gap-2 overflow-y-auto p-0.5 sm:grid-cols-3 md:grid-cols-4; }
-  .pick { @apply flex min-h-11 min-w-0 items-center gap-2 rounded-lg border bg-card px-2.5 text-left text-sm transition-colors hover:border-primary/50 disabled:cursor-not-allowed disabled:opacity-60; }
-  .pick[aria-pressed="true"] { @apply border-primary bg-accent; }
-  .pick-box { @apply flex size-4.5 shrink-0 items-center justify-center rounded border border-input bg-card text-primary-foreground; }
-  .pick[aria-pressed="true"] .pick-box { @apply border-primary bg-primary; }
-  .pick-label { @apply min-w-0 flex-1 truncate tabular-nums; }
-  .pick.is-done > svg:last-child { @apply shrink-0 text-primary; }
-  .pick.is-error { @apply border-destructive/40; }
-  .pick.is-error > svg:last-child { @apply shrink-0 text-destructive; }
-  .picker-legend { @apply flex gap-4 text-[11px] text-muted-foreground; }
-  .picker-legend span { @apply flex items-center gap-1; }
-  .picker-legend .is-done svg { @apply text-primary; }
-  .picker-legend .is-error svg { @apply text-destructive; }
 
   .first-chapter { @apply space-y-2; }
   .first-chapter-head { @apply flex flex-wrap items-center justify-between gap-2; }
@@ -172,8 +151,6 @@
   .preview-summary { @apply space-y-3 rounded-xl bg-muted/60 p-4; }
   .preview-summary > p { @apply text-base; }
   .preview-summary strong { @apply text-xl tabular-nums text-primary; }
-  .range-tags { @apply flex max-h-28 flex-wrap gap-1.5 overflow-y-auto; }
-  .range-tags span { @apply rounded-md border bg-card px-2 py-0.5 text-xs tabular-nums; }
   .empty { @apply rounded-lg border border-dashed bg-muted/50 p-5 text-sm leading-relaxed text-muted-foreground; }
   .warning { background:var(--warning); color:var(--warning-foreground); @apply rounded-lg border p-3 text-sm leading-relaxed; }
   .error-box { @apply rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm leading-relaxed text-destructive; }
@@ -228,7 +205,6 @@
   .jobbar.is-cancelled > svg { @apply text-muted-foreground; }
   .jobbar-copy { @apply min-w-0 flex-1 space-y-1; }
   .jobbar-copy p { @apply truncate text-sm; }
-  .jobbar-next { @apply font-normal text-muted-foreground; }
   .jobbar-msg { @apply text-xs! text-muted-foreground; }
   .jobbar-track { @apply h-1.5 overflow-hidden rounded-full bg-muted; }
   .jobbar-track > div { @apply h-full rounded-full bg-primary transition-[width] duration-500; }
@@ -258,8 +234,6 @@
 @media (max-width:639px) {
   .app { @apply pb-40; }
   .brand-name, .conn-label, .icon-link span { @apply hidden; }
-  .stepper { @apply px-2 pt-4; }
-  .step-label { @apply text-[11px]; }
   .step-head, .step-body { @apply px-4; }
   .step-foot { @apply px-4; }
   .step-foot-actions { @apply w-full; }
