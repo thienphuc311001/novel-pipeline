@@ -164,13 +164,13 @@ Source inspection shows web selected-group actions/confirmations in frontend/src
 **Files:** Carry only the three approved task documents; no product edits.
 **Trace:** N1–N6, D4/D6, AT1/AT10, AR3.
 
-- [ ] Confirm PR #3 is MERGED and its merge commit is an ancestor of fetched `origin/main`; otherwise stop and report the blocker. Never merge, rebase or push PR #3 from this task.
-- [ ] Capture status/HEAD/worktree inventory and hashes without reading secret configuration.
-- [ ] Validate scoped source equivalence between `a80efa8` and the new main; create the managed worktree and codex/web-only-remove-pyqt6 branch from that main. Resolve all paths from its root.
-- [ ] Copy the three approved task documents; read the preserved REVIEW and Skill. Capture their hashes privately. No Lesson 9 commit/hunk or unrelated untracked file is transferred.
-- [ ] Create `$WEB_ONLY_RUN`, the fresh venv and `wo-env.bash` (§6); run public-package setup with `env -i`; `npm ci --ignore-scripts` in this worktree's frontend; pre-create the gitignored `node_modules/.tmp` and `.vite` mount points. Confirm package manifests/lockfiles unchanged. Record versions/origins without credential-bearing URLs.
-- [ ] Verify Python/Node floors, no installed Qt, importable required test dependencies, real local FFmpeg/FFprobe, fonts; probe `wo_py`/`wo_node` loopback-positive, egress-negative and host-home-absent controls; confirm the source fingerprint is unchanged by a `wo_node` dry run.
-- [ ] Identify the browser path for S5: the executing agent's browser automation tool, or the local Firefox driven by an automation client already available to the agent. Record which. No new browser/driver installation without separate approval; if neither can perform interactive smoke, that is a recorded blocker for S5.
+- [x] Confirm PR #3 is MERGED and its merge commit is an ancestor of fetched `origin/main`; otherwise stop and report the blocker. Never merge, rebase or push PR #3 from this task.
+- [x] Capture status/HEAD/worktree inventory and hashes without reading secret configuration.
+- [x] Validate scoped source equivalence between `a80efa8` and the new main; create the managed worktree and codex/web-only-remove-pyqt6 branch from that main. Resolve all paths from its root.
+- [x] Copy the three approved task documents; read the preserved REVIEW and Skill. Capture their hashes privately. No Lesson 9 commit/hunk or unrelated untracked file is transferred.
+- [x] Create `$WEB_ONLY_RUN`, the fresh venv and `wo-env.bash` (§6); run public-package setup with `env -i`; `npm ci --ignore-scripts` in this worktree's frontend; pre-create the gitignored `node_modules/.tmp` and `.vite` mount points. Confirm package manifests/lockfiles unchanged. Record versions/origins without credential-bearing URLs.
+- [x] Verify Python/Node floors, no installed Qt, importable required test dependencies, real local FFmpeg/FFprobe, fonts; probe `wo_py`/`wo_node` loopback-positive, egress-negative and host-home-absent controls; confirm the source fingerprint is unchanged by a `wo_node` dry run.
+- [x] Identify the browser path for S5: the executing agent's browser automation tool, or the local Firefox driven by an automation client already available to the agent. Record which. No new browser/driver installation without separate approval; if neither can perform interactive smoke, that is a recorded blocker for S5.
 
 **Done:** Exact isolated baseline/input hashes, PR #3 merge evidence and usable dependency/isolation evidence recorded. An absent dependency or denied namespace is setup ERROR, not an expected feature failure.
 
@@ -180,11 +180,11 @@ Source inspection shows web selected-group actions/confirmations in frontend/src
 **Files:** Create test_web_only_runtime.py and coverage.md.
 **Trace:** R1/R3/R5, D3/D4, AT1/AT4, AR1/AR3.
 
-- [ ] Build the coverage ledger from Appendix B and original assertion groups before deletion.
-- [ ] Add test_desktop_boundary_removed asserting absent desktop files/declaration, and runtime tests using real entry points/bounded children, including test_real_backend_host_origin_policy (§3).
-- [ ] Run only the desktop-boundary oracle on baseline: expect unittest FAIL/AssertionError because app.py/ui/requirements-desktop.txt are present; record assertion and exit 1.
-- [ ] Run test_real_backend_host_origin_policy on baseline: expect GREEN (preservation of the existing loopback policy). Record each accepted/rejected case and the actual status for protocol-level cases.
-- [ ] Preflight existing Qt-free preservation tests separately. Baseline failures become recorded baseline/harness concerns; do not count ImportError, collection zero, timeout or setup ERROR as removal RED.
+- [x] Build the coverage ledger from Appendix B and original assertion groups before deletion.
+- [x] Add test_desktop_boundary_removed asserting absent desktop files/declaration, and runtime tests using real entry points/bounded children, including test_real_backend_host_origin_policy (§3).
+- [x] Run only the desktop-boundary oracle on baseline: expect unittest FAIL/AssertionError because app.py/ui/requirements-desktop.txt are present; record assertion and exit 1.
+- [x] Run test_real_backend_host_origin_policy on baseline: expect GREEN (preservation of the existing loopback policy). Record each accepted/rejected case and the actual status for protocol-level cases.
+- [x] Preflight existing Qt-free preservation tests separately. Baseline failures become recorded baseline/harness concerns; do not count ImportError, collection zero, timeout or setup ERROR as removal RED.
 
 **Done:** Legitimate removal RED, Host/Origin baseline GREEN and immutable original coverage inventory. No migration or deletion yet.
 
@@ -194,13 +194,13 @@ Source inspection shows web selected-group actions/confirmations in frontend/src
 **Files:** Modify seven mixed test files, create web_only_support.py, modify frontend/tests/pipeline.test.ts.
 **Trace:** R2/R5–R11, D2/D3/D5, AT4–AT9/AT10.
 
-- [ ] First, create `tests/web_only_support.py` with the extracted FakeAuth (§3) and record the AST comparison with `tests/test_youtube_ui.py:30`. Validate in a child with the PyQt6/`ui` import blocker that importing `tests.web_only_support` attempts no Qt/`ui` import.
-- [ ] Switch `tests/test_youtube_title_tags.py:20` to `from tests.web_only_support import FakeAuth` and remove its other Qt/`ui` setup in the same change. Then run that file under `wo_py`; an ImportError here is a migration defect to fix before continuing, not a skip.
-- [ ] Remove Qt setup from the remaining mixed modules, preserving pure assertions and 23 preprocessing cases. Implement each migrated destination in Appendix B with the existing real consumers.
-- [ ] Keep schema-v1 fixtures, global configuration isolation and atomic failure bytes; add frontend draft/tag restoration tests using baseline-shaped legacy state.
-- [ ] Replace only the real VFR test's Qt session segment; retain real FFmpeg audio/timing checks and headless render/fallback/provenance.
-- [ ] Test prepared web preview plus missing/tampered inputs and prior-valid-output safety; retire only the three desktop sample/dialog cases.
-- [ ] Run focused mixed/headless/frontend tests. Newly added coverage is a preservation test, normally GREEN on unchanged core; do not invent RED by changing expected product behavior.
+- [x] First, create `tests/web_only_support.py` with the extracted FakeAuth (§3) and record the AST comparison with `tests/test_youtube_ui.py:30`. Validate in a child with the PyQt6/`ui` import blocker that importing `tests.web_only_support` attempts no Qt/`ui` import.
+- [x] Switch `tests/test_youtube_title_tags.py:20` to `from tests.web_only_support import FakeAuth` and remove its other Qt/`ui` setup in the same change. Then run that file under `wo_py`; an ImportError here is a migration defect to fix before continuing, not a skip.
+- [x] Remove Qt setup from the remaining mixed modules, preserving pure assertions and 23 preprocessing cases. Implement each migrated destination in Appendix B with the existing real consumers.
+- [x] Keep schema-v1 fixtures, global configuration isolation and atomic failure bytes; add frontend draft/tag restoration tests using baseline-shaped legacy state.
+- [x] Replace only the real VFR test's Qt session segment; retain real FFmpeg audio/timing checks and headless render/fallback/provenance.
+- [x] Test prepared web preview plus missing/tampered inputs and prior-valid-output safety; retire only the three desktop sample/dialog cases.
+- [x] Run focused mixed/headless/frontend tests. Newly added coverage is a preservation test, normally GREEN on unchanged core; do not invent RED by changing expected product behavior.
 
 **Done:** Migrated mixed-module tests actually execute without Qt and preserve identified assertion groups. Update ledger with commands/results. Core is unchanged.
 
@@ -210,12 +210,12 @@ Source inspection shows web selected-group actions/confirmations in frontend/src
 **Files:** Create test_web_business_regressions.py; move VideoMetadataUpdateTests into test_youtube.py. Keep seven old Qt-centric files until coverage is GREEN.
 **Trace:** R2/R5/R6/R8–R10, D2/D3/D5, AT4–AT8/AT10, AR1.
 
-- [ ] Add mapped BusinessRegressionTests against actual service/job/HTTP paths; use only controlled provider/process boundaries.
-- [ ] Move three pure metadata cases unchanged. (The title-tag FakeAuth dependency was already removed in S2.)
-- [ ] Verify selected group order, numeric confirmation, busy exclusion, failure/cancel/resume, partial merging, per-group images, logs and settings invariants.
-- [ ] Verify fake account/upload metadata, frozen retries, disclosure, tag persistence, thumbnail retry/duplicate guard and cancellation.
-- [ ] Cross-check every old business assertion against its new destination and executed evidence. Do not use a harness-invented queue to satisfy missing production behavior.
-- [ ] Run all focused replacements, pure metadata and existing headless/web/auth regressions.
+- [x] Add mapped BusinessRegressionTests against actual service/job/HTTP paths; use only controlled provider/process boundaries.
+- [x] Move three pure metadata cases unchanged. (The title-tag FakeAuth dependency was already removed in S2.)
+- [x] Verify selected group order, numeric confirmation, busy exclusion, failure/cancel/resume, partial merging, per-group images, logs and settings invariants.
+- [x] Verify fake account/upload metadata, frozen retries, disclosure, tag persistence, thumbnail retry/duplicate guard and cancellation.
+- [x] Cross-check every old business assertion against its new destination and executed evidence. Do not use a harness-invented queue to satisfy missing production behavior.
+- [x] Run all focused replacements, pure metadata and existing headless/web/auth regressions.
 
 **Done:** Every valuable assertion in the seven deletion candidates has an executed GREEN destination or an explicit unresolved coverage blocker. No deletion with unresolved business gaps.
 
@@ -225,12 +225,12 @@ Source inspection shows web selected-group actions/confirmations in frontend/src
 **Files:** All desktop deletions, seven Qt-centric test deletions, MANIFEST.md/STATUS.md deletion (P1), README/INSTALL/USAGE/CLAUDE, media/video.py docstring only.
 **Trace:** R1–R5/R11/R12, D1/D3/D4/D6, AT1/AT2/AT4/AT9, AR1/AR2.
 
-- [ ] Recheck all callers/imports before deleting desktop files. Keep media/tts_preparation.py and other needed Qt-free compatibility helpers.
-- [ ] Delete allowlisted desktop files/dependency and now-covered Qt-centric modules. No skips/ignore lists or compatibility Qt shim.
-- [ ] Re-run `git grep -nI -E 'MANIFEST\.md|STATUS\.md'` outside the two files. If only historical `intent/verify-smoke-check/*` matches, delete both files; otherwise stop that deletion and report the active consumer.
-- [ ] Correct active web/CLI installation/test guidance; replace old real-provider retention gate with approved conditional O2 evidence, retaining explicit live-provider limits. Remove any link to the deleted MANIFEST/STATUS from active guidance.
-- [ ] Preserve existing safety/SDLC continuation rules (as merged via PR #3) and Google installed-client/OS keyring guidance. Correct only the obsolete QProcess docstring at `media/video.py:5` if present.
-- [ ] Run the removal oracle: expect GREEN for the same assertion that failed S1; then the Host/Origin oracle (still GREEN), Qt-free collection and focused imports/entry tests.
+- [x] Recheck all callers/imports before deleting desktop files. Keep media/tts_preparation.py and other needed Qt-free compatibility helpers.
+- [x] Delete allowlisted desktop files/dependency and now-covered Qt-centric modules. No skips/ignore lists or compatibility Qt shim.
+- [x] Re-run `git grep -nI -E 'MANIFEST\.md|STATUS\.md'` outside the two files. If only historical `intent/verify-smoke-check/*` matches, delete both files; otherwise stop that deletion and report the active consumer.
+- [x] Correct active web/CLI installation/test guidance; replace old real-provider retention gate with approved conditional O2 evidence, retaining explicit live-provider limits. Remove any link to the deleted MANIFEST/STATUS from active guidance.
+- [x] Preserve existing safety/SDLC continuation rules (as merged via PR #3) and Google installed-client/OS keyring guidance. Correct only the obsolete QProcess docstring at `media/video.py:5` if present.
+- [x] Run the removal oracle: expect GREEN for the same assertion that failed S1; then the Host/Origin oracle (still GREEN), Qt-free collection and focused imports/entry tests.
 
 **Done:** Boundary removed; real no-Qt imports/collection, Host/Origin policy and CLI/backend checks pass. Active guidance is coherent, historical/Eval files unchanged.
 
@@ -240,13 +240,13 @@ Source inspection shows web selected-group actions/confirmations in frontend/src
 **Files:** Test harness and ledger only as already allowlisted; no business-source fix without scope disposition.
 **Trace:** R1–R11/N1–N4, D4/D5, AT1–AT10, AR3.
 
-- [ ] Run full Python collection and suite in fresh Qt-free private-network environment; review every skip/error/failure.
-- [ ] Run frontend tests/build through `wo_node` into `$WEB_ONLY_DIST`, with matching before/after source fingerprints, and required real FFmpeg/FFprobe integrations. Missing tooling/required skips block acceptance.
-- [ ] Verify actual backend module startup/health, the real-backend Host/Origin oracle, and real CLI help + fixture import→normalize→group→export, ordered outputs and natural exit. Static serving of the real build is verified through the smoke server's `create_app(dist_dir=$WEB_ONLY_DIST)`.
-- [ ] Start the fake-provider browser harness with `wo_smoke_server`, probe its guards and diagnostic; use the real built frontend in the browser identified at S0 through loopback, with the browser environment/proxy controls of §6.
-- [ ] Exercise import/edit/group/save/reopen, selected-group TTS success/failure/cancel, prepared preview with pictures, video/download, fake account/upload/thumbnail retry and partial/duplicate confirmations. Capture job IDs/outcomes and console/screenshots; do not open real provider URLs.
-- [ ] Repeat isolation-sensitive cases; check patch restoration, child reaping, fresh configuration, bytes/provenance and no leftover publication parts.
-- [ ] Complete each ledger evidence cell and AT status from actual outputs; write the sanitized `evidence.md` report (§6). Linux result must not claim Python 3.11 itself, Windows/macOS or real TTS/YouTube have passed.
+- [x] Run full Python collection and suite in fresh Qt-free private-network environment; review every skip/error/failure.
+- [x] Run frontend tests/build through `wo_node` into `$WEB_ONLY_DIST`, with matching before/after source fingerprints, and required real FFmpeg/FFprobe integrations. Missing tooling/required skips block acceptance.
+- [x] Verify actual backend module startup/health, the real-backend Host/Origin oracle, and real CLI help + fixture import→normalize→group→export, ordered outputs and natural exit. Static serving of the real build is verified through the smoke server's `create_app(dist_dir=$WEB_ONLY_DIST)`.
+- [x] Start the fake-provider browser harness with `wo_smoke_server`, probe its guards and diagnostic; use the real built frontend in the browser identified at S0 through loopback, with the browser environment/proxy controls of §6.
+- [x] Exercise import/edit/group/save/reopen, selected-group TTS success/failure/cancel, prepared preview with pictures, video/download, fake account/upload/thumbnail retry and partial/duplicate confirmations. Capture job IDs/outcomes and console/screenshots; do not open real provider URLs.
+- [x] Repeat isolation-sensitive cases; check patch restoration, child reaping, fresh configuration, bytes/provenance and no leftover publication parts.
+- [x] Complete each ledger evidence cell and AT status from actual outputs; write the sanitized `evidence.md` report (§6). Linux result must not claim Python 3.11 itself, Windows/macOS or real TTS/YouTube have passed.
 
 **Done:** All required local acceptance gates have actual successful evidence; remaining non-required limits explicitly recorded. A browser substitute/static response does not satisfy browser smoke.
 
@@ -256,13 +256,13 @@ Source inspection shows web selected-group actions/confirmations in frontend/src
 **Files:** Only allowlist; Plan/coverage evidence as authorized.
 **Trace:** R5/R12/N4–N6, D6, AR1–AR3.
 
-- [ ] Self-review Bugs/Security/Compliance with REVIEW.md and the data-integrity Skill.
-- [ ] Obtain one fresh read-only independent review of the complete diff, assertion ledger and evidence; main agent retains decisions. Fix only in-scope findings, rerun affected checks after any change.
-- [ ] Compare root/sibling worktree status and protected hashes to S0. Check untracked additions in diff review as well as tracked deletions.
-- [ ] Commit only explicit allowlisted paths in isolated branch; no git add ., unrelated artifacts, force push or reset/stash.
-- [ ] Confirm the branch is based on post-PR #3 main and its diff contains no Lesson 9 change (`git diff origin/main...HEAD --stat` lists only §2 paths).
+- [x] Self-review Bugs/Security/Compliance with REVIEW.md and the data-integrity Skill.
+- [x] Obtain one fresh read-only independent review of the complete diff, assertion ledger and evidence; main agent retains decisions. Fix only in-scope findings, rerun affected checks after any change.
+- [x] Compare root/sibling worktree status and protected hashes to S0. Check untracked additions in diff review as well as tracked deletions.
+- [x] Commit only explicit allowlisted paths in isolated branch; no git add ., unrelated artifacts, force push or reset/stash.
+- [x] Confirm the branch is based on post-PR #3 main and its diff contains no Lesson 9 change (`git diff origin/main...HEAD --stat` lists only §2 paths).
 - [ ] Prepare a scoped Draft PR against main with actual evidence, coverage and unverified provider/platform limits. Link `evidence.md` and `coverage.md` at the exact head SHA and attach or list artifacts as in §6 "Evidence report and PR attachments". Give the PR URL and local artifact paths in the handoff message. Push only this branch as part of approved PR preparation.
-- [ ] Remove retained per-invocation run directories after their sanitized evidence is captured; keep `$WEB_ONLY_RUN` (venv, build, evidence) until the human decision.
+- [x] Remove retained per-invocation run directories after their sanitized evidence is captured; keep `$WEB_ONLY_RUN` (venv, build, evidence) until the human decision.
 - [ ] Observe existing CI for that PR's exact tested head. Existing Eval CI is not proof of web/core tests; do not run paid Live Eval or fix unrelated Eval infrastructure. Report FAIL/ERROR/skips honestly.
 - [ ] Stop for final human review/merge decision. Keep implementation worktree available. No automatic merge or deploy.
 
