@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from config.settings import DEFAULT_TTS_VOICE, Settings
+from config.settings import Settings
 from media.youtube import UploadMetadata
 from pipeline.document import PipelineStateError
 from tests.test_chapter_groups import numeric_source
@@ -210,8 +210,8 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
         with tts_clients(clients):
             job_id = self.submit("tts", {"group_ids": [ids[0], ids[2]]})
             self.assertTrue(started.wait(30))
-            self.service.settings.tts_voice = "modified after start"
-            response = self.client.put("/api/settings", json={"tts_voice": "vi-VN-NamMinhNeural"})
+            self.service.settings.tts_rate = 1
+            response = self.client.put("/api/settings", json={"tts_rate": 180})
             self.assertEqual(response.status_code, 409, response.text)
             release.set()
             job = self.wait(job_id)
@@ -664,28 +664,25 @@ class BusinessRegressionTests(WebWorkspaceMixin, unittest.TestCase):
     def test_collects_changed_values(self):
         response = self.put_settings({
             "zero_pad": 4, "quote_mode": "keep", "symbol_map": {"%": " phần trăm "},
-            "tts_voice": "vi-VN-HoaiMyNeural",
+            "tts_rate": 180,
         })
         self.assertEqual(response.status_code, 200, response.text)
         for updated in (response.json(), self.settings_json(), Settings.load(self.config_dir / "config.json").to_dict()):
             self.assertEqual(updated["zero_pad"], 4)
             self.assertEqual(updated["quote_mode"], "keep")
             self.assertEqual(updated["symbol_map"], {"%": " phần trăm "})
-            self.assertEqual(updated["tts_voice"], "vi-VN-HoaiMyNeural")
+            self.assertEqual(updated["tts_rate"], 180)
 
-    def test_blank_saved_voice_uses_default_and_dialog_rejects_empty_edit(self):
-        for saved in ("", "   "):
-            self.close_app()
-            (self.config_dir / "config.json").write_text(
-                json.dumps({**self.saved_config(), "tts_voice": saved}), encoding="utf-8")
-            self.open_app()
-            self.assertEqual(self.settings_json()["tts_voice"], DEFAULT_TTS_VOICE)
-
+    def test_saved_voice_is_ignored_and_voice_edits_are_rejected(self):
+        self.close_app()
+        (self.config_dir / "config.json").write_text(
+            json.dumps({**self.saved_config(), "tts_voice": "vi-VN-NamMinhNeural"}), encoding="utf-8")
+        self.open_app()
+        self.assertNotIn("tts_voice", self.settings_json())
         before = (self.config_dir / "config.json").read_bytes()
-        response = self.put_settings({"tts_voice": "   "})
-        self.assertEqual(response.status_code, 422, response.text)
-        self.assertIn("TTS voice cannot be empty", response.json()["detail"])
-        self.assertEqual(self.settings_json()["tts_voice"], DEFAULT_TTS_VOICE)
+        for key in ("tts_voice", "channel_intro_voice"):
+            response = self.put_settings({key: "vi-VN-NamMinhNeural"})
+            self.assertEqual(response.status_code, 422, response.text)
         self.assertEqual((self.config_dir / "config.json").read_bytes(), before)
 
     def test_step3_title_history_can_be_remembered_and_removed(self):

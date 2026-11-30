@@ -47,11 +47,10 @@ def channel_intro_enabled(settings: Any) -> bool:
     return bool(getattr(settings, "channel_intro_enabled", True))
 
 
-def channel_intro_voice(settings: Any) -> str:
-    override = str(getattr(settings, "channel_intro_voice", "") or "").strip()
-    if override:
-        return override
-    return str(getattr(settings, "tts_voice", "") or "").strip()
+def channel_intro_voice(settings: Any = None) -> str:
+    """The intro always uses the fixed narration voice."""
+    from config.settings import TTS_VOICE
+    return TTS_VOICE
 
 
 def intro_identity(text: str, voice: str) -> str:

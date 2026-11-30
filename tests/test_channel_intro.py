@@ -44,8 +44,6 @@ class ChannelIntroTests(unittest.TestCase):
         )
         self.assertEqual(channel_intro_text(Settings()), DEFAULT_CHANNEL_INTRO_TEXT)
         self.assertEqual(channel_intro_voice(Settings()), "vi-VN-HoaiMyNeural")
-        custom = Settings(channel_intro_enabled=True, channel_intro_voice="vi-VN-NamMinhNeural")
-        self.assertEqual(channel_intro_voice(custom), "vi-VN-NamMinhNeural")
 
     def test_cache_reuses_same_bytes(self):
         async def write(text, path):

@@ -104,9 +104,9 @@ class SessionTests(WebWorkspaceMixin, unittest.TestCase):
 
     def test_close_and_reopen_at_step4_without_repeating_previous_stages(self):
         self.web()
-        default_voice = self.service.settings.tts_voice
+        default_rate = self.service.settings.tts_rate
         self.ready_groups()
-        response = self.client.put("/api/settings", json={"tts_voice": "vi-VN-NamMinhNeural"})
+        response = self.client.put("/api/settings", json={"tts_rate": 180})
         self.assertEqual(response.status_code, 200, response.text)
         draft = {"screen": "video", "metadata": {"title": "", "description": "Mô tả chưa upload", "contains_synthetic_media": True}}
         session_id = self.save({"tab": 3, "web_draft": draft})
@@ -115,7 +115,7 @@ class SessionTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertEqual(self.store.list_sessions()[0]["step"], 4)
         # Global account configuration changes while the application is closed.
         settings = Settings.load()
-        settings.tts_voice = default_voice
+        settings.tts_rate = default_rate
         settings.youtube_client_secrets_path = "current-global-client.json"
         settings.save(settings._loaded_config_path)
         self.open_app()
@@ -123,7 +123,7 @@ class SessionTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.client.get("/api/jobs").json(), [])
         restored = self.state()
-        self.assertEqual(self.service.settings.tts_voice, "vi-VN-NamMinhNeural")
+        self.assertEqual(self.service.settings.tts_rate, 180)
         self.assertEqual(self.service.settings.youtube_client_secrets_path, "current-global-client.json")
         self.assertEqual((restored["normalized_text"], restored["stages"]), (before["normalized_text"], before["stages"]))
         self.assertEqual(restored["groups"], before["groups"])

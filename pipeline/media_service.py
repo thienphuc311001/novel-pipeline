@@ -76,11 +76,12 @@ def _selected_groups(document, options, *, single=False):
 
 def _processor(document, group, settings, cancel_event, progress):
     from media.groups import prepare_tts
+    from config.settings import TTS_VOICE
     from media.tts import TtsProcessor
 
     plan, chunks = prepare_tts(document, group.group_id, settings, cancel_event=cancel_event)
     processor = TtsProcessor(
-        chunks, Path(group.output_dir) / "audio_chunks", voice=settings.tts_voice,
+        chunks, Path(group.output_dir) / "audio_chunks", voice=TTS_VOICE,
         max_concurrency=settings.tts_max_concurrency,
         timeout_seconds=settings.tts_timeout_seconds,
         retry_count=settings.tts_retry_count,
