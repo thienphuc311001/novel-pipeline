@@ -202,7 +202,7 @@ def _starts_with_loose_punctuation(text: str, position: int) -> bool:
     """True when the next chunk would begin with loose closing punctuation."""
     while position < len(text) and text[position].isspace():
         position += 1
-    return position < len(text) and text[position] in ',.!?…;:”’)]}'
+    return position < len(text) and text[position] in ',.!?…;:”’„‟＂)]}'
 
 
 def _stop_reason(text, start, cut, window, layout, positions) -> str:

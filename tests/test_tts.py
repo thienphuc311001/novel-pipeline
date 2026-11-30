@@ -203,6 +203,30 @@ class TtsTests(unittest.TestCase):
             self.assertEqual(processor().run().generated, [1])
             self.assertEqual(calls, [text, text, text])
 
+    def test_speech_text_converts_quotes_but_manifest_keeps_display_text(self):
+        import json
+        from cleaning.textclean import normalize_quotes_for_speech
+        from media.artifacts import sha256_text
+
+        calls = []
+        text = "Hắn nói “xin chào” rồi đi."
+        async def write(value, path):
+            calls.append(value)
+            path.write_bytes(b"mp3:" + value.encode())
+        with tempfile.TemporaryDirectory() as directory:
+            processor = TtsProcessor(
+                [TtsChunk(1, text)], Path(directory), voice="voice",
+                client_factory=lambda t, v: _Client(t, write), ffmpeg_path="/bin/true",
+            )
+            processor.run()
+            data = json.loads(processor.manifest_path.read_text())
+            self.assertEqual(calls, ["Hắn nói 'xin chào' rồi đi."])
+            self.assertEqual(data["chunks"]["1"]["text"], text)
+            self.assertEqual(
+                data["chunks"]["1"]["speech_text_sha256"],
+                sha256_text(normalize_quotes_for_speech(text)),
+            )
+
     def test_failed_full_chunk_never_sends_retry_fragments(self):
         calls = []
         text = "Một câu. Một câu khác."

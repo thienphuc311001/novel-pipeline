@@ -86,10 +86,12 @@ Input:  Chương 0327: Lưu dân không đáng sợ
 Output: Chương 327: Lưu dân không đáng sợ
 
 Input:  Chương 0328: "Tiểu tử hiểu rồi……". Khấu Quý chắp tay nói với Lý Địch.
-Output: Chương 328: 'Tiểu tử hiểu rồi……'. Khấu Quý chắp tay nói với Lý Địch.
+Output: Chương 328: "Tiểu tử hiểu rồi……". Khấu Quý chắp tay nói với Lý Địch.
 
-Step 1 normalizes all double-quote characters (`"`, `“`, `”`, `„`, `‟`, `＂`)
-to ASCII single quote (`'`) before chunking; quoted content is otherwise unchanged.
+Step 1 preserves the author's quote characters (`"`, `“`, `”`, `„`, `‟`, `＂`)
+in the canonical text and in every rendered page. Only the TTS speech boundary
+maps them to ASCII single quote (`'`) so the voice reads dialogue correctly;
+JSON/URL/email tokens keep their ASCII double quotes.
 
 Input:  Hồi 1: Khởi đầu
 Output: Hồi 1: Khởi đầu

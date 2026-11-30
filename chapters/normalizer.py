@@ -22,7 +22,6 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from cleaning.textclean import (
     enforce_sentence_endings,
-    normalize_double_quotes,
     normalize_spacing,
     restore_escaped_newlines,
 )
@@ -103,6 +102,8 @@ class NormalizeReport:
     chinese_titles_removed: int = 0
     text_loss: int = 0
     unnumbered_segments: int = 0
+    # Kept for report compatibility.  Step 1 now preserves the author's
+    # double quotes; TTS converts them only for speech.
     double_quotes_normalized: int = 0
 
     def to_dict(self) -> Dict[str, object]:
@@ -259,15 +260,13 @@ def build_chapters(
     # Detect all chapter headers
     hits, preamble_lines, notes = detect_chapters(text, pattern_set, source_name=source_name)
     
+    # The author's double quotes stay in the canonical text (and on every
+    # rendered page); only the TTS synthesis boundary converts them for speech.
     report = NormalizeReport(
         hits=hits,
         preamble="\n".join(preamble_lines),
         glued_splits=len([n for n in notes if n.get("kind") == "glued"]),
     )
-
-    # Normalize preamble double quotes (detection already ran on original input).
-    report.preamble, preamble_count = normalize_double_quotes(report.preamble)
-    report.double_quotes_normalized += preamble_count
 
     if not hits:
         diagnostics.append(
@@ -298,9 +297,6 @@ def build_chapters(
 
         if options.normalize_spacing:
             body = normalize_spacing(body)
-
-        body, quote_count = normalize_double_quotes(body)
-        report.double_quotes_normalized += quote_count
 
         if options.enforce_period:
             body, count = enforce_sentence_endings(body)
@@ -339,13 +335,8 @@ def build_chapters(
             # Mixed or unknown - preserve title
             title_to_use = hit.title
 
-        # Normalize double quotes in the title before rendering the header,
-        # so the canonical header inherits the normalized title without
-        # double-counting the same characters.
-        title_to_use, title_quote_count = normalize_double_quotes(title_to_use)
-        report.double_quotes_normalized += title_quote_count
-
-        # Format canonical header
+        # Format canonical header.  Quotes are preserved here too; only the
+        # TTS synthesis boundary converts them for reading.
         if options.keep_original_headers:
             header, artifacts = _clean_header_artifacts(hit.header_line)
             if artifacts > 0:
@@ -353,9 +344,6 @@ def build_chapters(
         else:
             header = format_chapter_header(hit.number, title_to_use, options)
 
-        header, header_quote_count = normalize_double_quotes(header)
-        report.double_quotes_normalized += header_quote_count
-        
         # Create Chapter object
         chapter = Chapter(
             number=hit.number,

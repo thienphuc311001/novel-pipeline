@@ -20,6 +20,7 @@ from pathlib import Path
 from threading import Event
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
+from cleaning.textclean import normalize_quotes_for_speech
 from media.artifacts import atomic_write_json, sha256_file
 
 
@@ -89,6 +90,11 @@ def _default_client_factory(text: str, voice: str):
 
 def _chunk_path(audio_dir: Path, order: int) -> Path:
     return audio_dir / f"chunk_{order:05d}.mp3"
+
+
+def _speech_sha(text: str) -> str:
+    """Hash of the exact text handed to the TTS client (display text unchanged)."""
+    return sha256(normalize_quotes_for_speech(text).encode("utf-8")).hexdigest()
 
 
 def _safe_concat_line(path: Path) -> str:
@@ -183,6 +189,8 @@ class TtsProcessor:
                 and record.get("file") == path.name
                 and record.get("text_sha256") == chunk.text_sha256
                 and record.get("text") == chunk.text
+                and (record.get("speech_text_sha256") is None
+                     or record.get("speech_text_sha256") == _speech_sha(chunk.text))
                 and record.get("request_mode") == "full_chunk"
                 and record.get("chapter") == chunk.chapter
                 and record.get("voice") == self.voice
@@ -309,7 +317,8 @@ class TtsProcessor:
                 self.progress(self._completed, len(self.chunks), f"Bỏ qua đoạn {chunk.order} đã hoàn tất")
                 return
             output = _chunk_path(self.audio_dir, chunk.order)
-            ok, error, attempts = await self._try_save(chunk.text, output, self.retry_count)
+            speech_text = normalize_quotes_for_speech(chunk.text)
+            ok, error, attempts = await self._try_save(speech_text, output, self.retry_count)
             failure: Optional[TtsFailure] = None
             if not ok and error is not None and not self.cancel_event.is_set():
                 failure = TtsFailure(chunk.order, chunk.text, "whole", type(error).__name__, str(error),
@@ -328,6 +337,7 @@ class TtsProcessor:
                 "chapter": chunk.chapter,
                 "text": chunk.text,
                 "text_sha256": chunk.text_sha256,
+                "speech_text_sha256": _speech_sha(chunk.text),
                 "layout": dict(chunk.layout),
                 "request_mode": "full_chunk",
                 "mp3_sha256": sha256_file(output),
