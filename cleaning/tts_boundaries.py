@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-CHUNKER_VERSION = "tts-boundaries-v2-sentence-pack"
+CHUNKER_VERSION = "tts-boundaries-v3-sentence-pack"
 DEFAULT_ABBREVIATIONS = (
     "Mr.", "Dr.", "Prof.", "P.S.", "U.S.", "v.v.", "v.d.",
     "TP.HCM", "P.GS", "TS.", "ThS.",
@@ -24,9 +24,9 @@ TOKEN_RE = re.compile(
     r"|\b\w+:[\w/\\]+\b"
     r"|\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|net|org|vn|io|edu|gov|co|uk|dev|app|info)(?!\w)"
 )
-ENDING_RE = re.compile(r'''[.!?…。！？]+["'”’»\)\]\}」』】》〉]*''')
+ENDING_RE = re.compile(r'''[.!?…。！？]+["'”’„‟＂»\)\]\}」』】》〉]*''')
 CLAUSE_RE = re.compile(r"[,;:，；：]+")
-CLOSERS = '\"\'”’»)]}」』】》〉'
+CLOSERS = '\"\'”’„‟＂»)]}」』】》〉'
 QUOTE_RE = re.compile(r'“[^“”]*”|«[^«»]*»|"[^"\n]*"|‘[^‘’]*’')
 
 

@@ -11,6 +11,7 @@ from threading import Event
 
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
+from cleaning.textclean import normalize_quotes_for_speech
 from media.artifacts import atomic_write_json, atomic_write_text, sha256_file, sha256_text
 from media.text_layout import (DEFAULT_STYLE, FONT_DIR, LAYOUT_FILL_MIN, LAYOUT_FILL_TARGET, PageStyle,
                                block_height, draw_segmented_text, fallback_font_paths, fit_body, fit_lines,
@@ -112,9 +113,12 @@ def load_narration(media):
             record = data["chunks"][str(chunk["order"])]
             expected_name = f"chunk_{chunk['order']:05d}.mp3"
             path = manifest_path.parent / expected_name
+            speech_sha = sha256_text(normalize_quotes_for_speech(chunk["text"]))
             if (record["order"] != chunk["order"] or record["chapter"] != chunk["chapter"]
                     or record["text"] != chunk["text"] or record["text_sha256"] != sha256_text(chunk["text"])
                     or chunk["text_sha256"] != record["text_sha256"]
+                    or (record.get("speech_text_sha256") is not None
+                        and record["speech_text_sha256"] != speech_sha)
                     or record["voice"] != data["settings"]["voice"]
                     or record["request_mode"] != "full_chunk" or record["file"] != expected_name
                     or not path.is_file() or path.stat().st_size <= 0

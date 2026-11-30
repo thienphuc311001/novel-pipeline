@@ -37,7 +37,7 @@ BLANK_LINES_RE = re.compile(r"\n{3,}")
 TRAILING_SPACE_RE = re.compile(r"[ \t\u3000]+$", re.MULTILINE)
 
 SENTENCE_END_CHARS = "。！？!?…；;." 
-CLOSING_QUOTES = "\"')]}»”’」』】》〉"
+CLOSING_QUOTES = "\"')]}»”’„‟＂」』】》〉"
 PROSE_LINE_RE = re.compile(r"[A-Za-zÀ-ỹ0-9\u4e00-\u9fff]")
 
 ESCAPED_NEWLINE_PATTERNS: Sequence[Tuple[re.Pattern[str], str]] = (
@@ -49,7 +49,8 @@ SERIALIZED_ESCAPE_RE = re.compile(r"(?:\\r\\n|\\n|\\r){1,}")
 
 UNWANTED_FILE_PREFIXES = ("__macosx/", "._", ".ds_store")
 
-# Double-quote characters normalized to ASCII single quote (U+0027) in Step 1:
+# Double-quote characters that :func:`normalize_quotes_for_speech` maps to the
+# ASCII single quote (U+0027) for Edge-TTS:
 # " U+0022, “ U+201C, ” U+201D, „ U+201E, ‟ U+201F, ＂ U+FF02.
 DOUBLE_QUOTE_CHARS = '"\u201c\u201d\u201e\u201f\uff02'
 
@@ -71,6 +72,40 @@ def normalize_double_quotes(text: str) -> Tuple[str, int]:
     if not count:
         return text, 0
     return text.translate(_DOUBLE_QUOTE_TABLE), count
+
+
+def normalize_quotes_for_speech(
+    text: str, abbreviations: Optional[Sequence[str]] = None
+) -> str:
+    """Return the text sent to the TTS voice, not the text shown on pages.
+
+    The canonical/normalized text and every rendered page keep the author's
+    double quotes.  Edge-TTS reads those glyphs poorly, so this helper maps
+    them to ASCII single quotes immediately before synthesis.  Technical
+    tokens (JSON objects, URLs, emails, ...) keep the ASCII double quotes
+    their syntax requires.
+    """
+    if not text or not any(char in text for char in DOUBLE_QUOTE_CHARS):
+        return text
+    from .tts_boundaries import DEFAULT_ABBREVIATIONS, protection_mask
+
+    mask = protection_mask(
+        text, DEFAULT_ABBREVIATIONS if abbreviations is None else abbreviations
+    )
+    parts: List[str] = []
+    start: Optional[int] = None
+    for index in range(len(text) + 1):
+        if index < len(text) and not mask[index]:
+            if start is None:
+                start = index
+        else:
+            if start is not None:
+                segment, _count = normalize_double_quotes(text[start:index])
+                parts.append(segment)
+                start = None
+            if index < len(text):
+                parts.append(text[index])
+    return "".join(parts)
 
 
 @dataclass
