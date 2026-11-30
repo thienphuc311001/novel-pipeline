@@ -356,7 +356,9 @@ class PipelineService:
                 raise PipelineStateError(f"Chọn {label} (không tìm thấy file `{value}`).")
             images[name] = str(Path(value).expanduser().resolve())
         unit, folder, sid = self._prepare_unit(title, options.get("confirmation_fingerprint", ""), images)
-        return self._run_media(unit, folder, sid, images, cancel_event, progress)
+        result = self._run_media(unit, folder, sid, images, cancel_event, progress)
+        # The library copies the session now uses; the UI adopts them in its draft.
+        return {**result, "images": dict(images)}
 
     def _prepare_unit(self, title, confirmation_fingerprint="", images=None):
         """Name the session, check the library and write the story's one media unit."""
@@ -376,10 +378,14 @@ class PipelineService:
             raise PipelineStateError(f"Đã có phiên {name} với nội dung khác. Muốn tạo lại thì xóa thư mục `{folder}`.")
         # Refuse an unsplittable story before anything is written to the library.
         check_single_unit(text, self.settings, confirmation_fingerprint)
-        self._remember(title, images)
         # 2–3. The one internal media unit lives directly in the session folder.
         folder.mkdir(parents=True, exist_ok=True)
         self._copy_source(folder)
+        if images:
+            # Browser uploads are only staged in the config folder; keep the images
+            # with the session so they survive that folder being cleaned or lost.
+            images.update(self._copy_images(folder, images))
+        self._remember(title, images)
         unit = write_single_unit(self.document, self.settings, title, folder, name,
                                  confirmation_fingerprint=confirmation_fingerprint)
         self.document.stage(StageKey.CLEAN_CHUNK).touch("Current text", "1 video")
@@ -490,6 +496,36 @@ class PipelineService:
         partial = target.with_name(f".{target.name}.part")
         shutil.copyfile(source, partial)
         partial.replace(target)
+
+    _IMAGE_NAMES = {"thumbnail_image": "thumbnail", "cover_image": "cover", "qr_image": "qr"}
+
+    def _copy_images(self, folder, images):
+        """Copy the chosen images to ``<session>/images/<role>-<sha>.<ext>``; return their paths.
+
+        The content hash in the name keeps "new image → new thumbnail/video" detection,
+        which compares recorded source paths, working for library copies too.
+        """
+        import shutil
+        copied = {}
+        directory = Path(folder) / "images"
+        for key, role in self._IMAGE_NAMES.items():
+            source = Path(images[key])
+            try:
+                digest = sha256_file(source)[:12]
+                target = directory / f"{role}-{digest}{source.suffix.lower()}"
+                if source.resolve() != target.resolve() and not target.is_file():
+                    directory.mkdir(parents=True, exist_ok=True)
+                    partial = target.with_name(f".{target.name}.part")
+                    shutil.copyfile(source, partial)
+                    partial.replace(target)
+                # An image chosen earlier for this role is no longer used by the session.
+                for stale in directory.glob(f"{role}-*"):
+                    if stale.resolve() not in {target.resolve(), source.resolve()}:
+                        stale.unlink()
+            except OSError as error:
+                raise PipelineStateError(f"Không chép được ảnh `{source}` vào thư mục phiên: {error}") from error
+            copied[key] = str(target.resolve())
+        return copied
 
     def _export(self, format):
         text = self.document.require_grouping_input()
