@@ -259,6 +259,37 @@ export function useWorkspace(): Workspace {
     },
     [perform, uiPayload],
   );
+  // make_video keeps the three images inside the session folder; adopt those copies so
+  // the draft no longer points at staged uploads that may be cleaned away.
+  // Only jobs this page saw running: an old finished job must not undo a newer choice.
+  const watchedVideos = useRef(new Set<string>());
+  useEffect(() => {
+    for (const job of jobs) {
+      if (job.action !== "make_video") continue;
+      if (["queued", "running", "stopping"].includes(job.status)) {
+        watchedVideos.current.add(job.id);
+        continue;
+      }
+      if (!watchedVideos.current.delete(job.id)) continue;
+      const images = job.result?.images;
+      if (!images || typeof images !== "object" || Array.isArray(images)) continue;
+      const path = (key: string) => {
+        const value = (images as Record<string, unknown>)[key];
+        return typeof value === "string" && value ? value : undefined;
+      };
+      const update: Partial<Draft> = {};
+      const thumbnail = path("thumbnail_image");
+      const cover = path("cover_image");
+      const qr = path("qr_image");
+      if (thumbnail && thumbnail !== draftRef.current.thumbnail) update.thumbnail = thumbnail;
+      if (cover && cover !== draftRef.current.cover) update.cover = cover;
+      if (qr && qr !== draftRef.current.qr) update.qr = qr;
+      if (Object.keys(update).length) {
+        dirty.current = true;
+        updateDraft((old) => ({ ...old, ...update }));
+      }
+    }
+  }, [jobs]);
   const remove = useCallback(
     async (id: string) => {
       await perform(async () => {

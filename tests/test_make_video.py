@@ -297,12 +297,33 @@ class MakeVideoTests(WebWorkspaceMixin, unittest.TestCase):
         self.load()
         options = self.make_video_options()
         with tts_clients(self.fake_tts()):
-            self.run_job("make_video", options, timeout=240)
+            job = self.run_job("make_video", options, timeout=240)
+        # The images are kept with the session, not at the (staged) upload paths.
+        expected = {key: Path(path) for key, path in job["result"]["images"].items()}
+        for key, role in (("thumbnail_image", "thumbnail"), ("cover_image", "cover"), ("qr_image", "qr")):
+            path = expected[key]
+            self.assertEqual(path.parent, (self.folder / "images").resolve())
+            self.assertTrue(path.name.startswith(f"{role}-") and path.suffix == ".png", path)
+            self.assertEqual(path.read_bytes(), Path(options[key]).read_bytes(), key)
+        self.assertEqual(job["result"]["images"], {key: str(path.resolve()) for key, path in expected.items()})
         settings = self.client.get("/api/settings").json()
-        self.assertEqual(settings["last_thumbnail_image"], str(Path(options["thumbnail_image"]).resolve()))
-        self.assertEqual(settings["last_cover_image"], str(Path(options["cover_image"]).resolve()))
-        self.assertEqual(settings["qr_image_path"], str(Path(options["qr_image"]).resolve()))
+        self.assertEqual(settings["last_thumbnail_image"], str(expected["thumbnail_image"].resolve()))
+        self.assertEqual(settings["last_cover_image"], str(expected["cover_image"].resolve()))
+        self.assertEqual(settings["qr_image_path"], str(expected["qr_image"].resolve()))
         self.assertEqual(settings["title_history"][0], "Bắc Tống")
+
+    def test_session_images_survive_the_staged_uploads_disappearing(self):
+        self.load()
+        options = self.make_video_options()
+        with tts_clients(self.fake_tts()):
+            first = self.run_job("make_video", options, timeout=240)
+        for key in ("thumbnail_image", "cover_image", "qr_image"):
+            Path(options[key]).unlink()
+        # "Chạy tiếp" with the remembered library copies still works and skips finished steps.
+        with tts_clients(self.fake_tts()):
+            again = self.run_job("make_video", {"title": "Bắc Tống", **first["result"]["images"]}, timeout=240)
+        self.assertIn(again["result"]["status"], {"completed", "skipped"}, again)
+        self.assertEqual(again["result"]["images"], first["result"]["images"])
 
     def test_invalid_options_are_rejected_before_a_job_starts(self):
         self.load()
