@@ -332,12 +332,8 @@ class PipelineService:
             try:
                 with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
                     for group in self.document.chapter_groups:
-                        if self.settings.zip_folder_per_range:
-                            archive.write(group.txt_path, f"{group.slug}/final.txt")
-                            archive.write(group.json_path, f"{group.slug}/final.json")
-                        else:
-                            archive.write(group.txt_path, f"{group.slug}.txt")
-                            archive.write(group.json_path, f"{group.slug}.json")
+                        archive.write(group.txt_path, f"{group.slug}.txt")
+                        archive.write(group.json_path, f"{group.slug}.json")
                     if self.settings.zip_include_manifest:
                         archive.write(self.document.group_manifest_path, "chapter_groups.json")
                 temporary.replace(path)

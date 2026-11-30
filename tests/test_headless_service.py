@@ -105,14 +105,10 @@ class HeadlessWorkspaceTests(unittest.TestCase):
         self.assertEqual(txt.read_text(encoding="utf-16"), text)
         exported = Path(self.perform("export", format="json")["path"])
         self.assertEqual(json.loads(exported.read_text(encoding="utf-16"))["text"], text)
-        for nested in (False, True):
-            with self.subTest(nested=nested):
-                self.service.settings.zip_folder_per_range = nested
-                zipped = self.perform("export", format="zip")["path"]
-                with zipfile.ZipFile(zipped) as archive:
-                    for group in self.service.document.chapter_groups:
-                        name = f"{group.slug}/final.txt" if nested else f"{group.slug}.txt"
-                        self.assertEqual(archive.read(name), Path(group.txt_path).read_bytes())
+        zipped = self.perform("export", format="zip")["path"]
+        with zipfile.ZipFile(zipped) as archive:
+            for group in self.service.document.chapter_groups:
+                self.assertEqual(archive.read(f"{group.slug}.txt"), Path(group.txt_path).read_bytes())
 
     def test_invalid_settings_leave_persisted_configuration_untouched(self):
         self.service.settings.save()

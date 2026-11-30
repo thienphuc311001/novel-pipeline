@@ -159,7 +159,13 @@ class Settings:
     export_encoding: str = "utf-8"
     filename_template: str = "novel_{tag}"
     zip_include_manifest: bool = True
-    zip_folder_per_range: bool = False
+
+    # --- story library ----------------------------------------------------
+    # Every story gets <library_dir>/<story_slug>/<session_name>/; the folder
+    # must already exist (an unmounted drive is refused, never created).
+    library_dir: str = "/mnt/Kingston/book/Novel"
+    last_thumbnail_image: str = ""
+    last_cover_image: str = ""
 
     # --- tts --------------------------------------------------------------
     tts_preprocessing: Dict[str, Any] = field(default_factory=dict)
