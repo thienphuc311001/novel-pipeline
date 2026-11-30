@@ -48,11 +48,11 @@ The smaller dependency set supports Python/CLI processing without FastAPI:
 
 ```bash
 python -m pip install -r requirements-core.txt
-python -m pipeline run /path/story.txt --title "My story" --group-size 20 --prepare --export zip
+python -m pipeline run /path/story.txt --title "My story" --thumbnail bg.jpg --cover cover.png --qr qr.png
 python -m pipeline sessions
 ```
 
-`Ctrl+C` requests cooperative cancellation. Completed media and resumable job files remain on disk. Translation and dictionary features remain intentionally absent.
+`run` turns one file into one MP4 in the library folder; add `--confirm-gaps` after reviewing reported chapter-number gaps. `Ctrl+C` requests cooperative cancellation. Completed media and resumable job files remain on disk; rerunning the same command continues. Translation and dictionary features remain intentionally absent.
 
 ## Configuration and inputs
 
@@ -62,7 +62,15 @@ The existing settings location is unchanged: `~/.config/novel-pipeline-v2/config
 export NOVEL_PIPELINE_CONFIG_DIR=/custom/path
 ```
 
-Saved sessions remain in `sessions/` beneath that configuration directory. Use local input paths to keep outputs beside the original story files. Browser uploads are durable copies under the configuration directory's `imports/` area; their outputs live beside those copies. Image/OAuth uploads use a separate durable assets area. No generated file uses a request-scoped temporary input folder.
+Sessions, source copies, audio and videos are stored in the **library folder**, `<library_dir>/<story_slug>/<SESSION>/` (for example `/mnt/Kingston/book/Novel/xich_tam_tuan_thien/XTTT01-10/`). Set it in **Thiết lập → Thư viện** (`library_dir`, default `/mnt/Kingston/book/Novel`) or override it for one process:
+
+```bash
+export NOVEL_PIPELINE_LIBRARY_DIR=/custom/library
+```
+
+The library drive must be mounted and writable. When it is not, the web workspace shows the reason and **Tạo video** stays disabled; nothing is written anywhere else instead. Sessions in the former `sessions/` folder beneath the configuration directory are no longer listed and are left untouched.
+
+Browser uploads are durable copies under the configuration directory's `imports/` area; `make_video` copies the chosen file into the session's `source/` folder. Image/OAuth uploads use a separate durable assets area. No generated file uses a request-scoped temporary input folder.
 
 ## YouTube desktop OAuth
 
@@ -84,7 +92,11 @@ npm --prefix frontend run test
 npm --prefix frontend run build
 ```
 
-Use a fresh temporary `NOVEL_PIPELINE_CONFIG_DIR` when running tests so they never touch your real configuration.
+Use a fresh temporary `NOVEL_PIPELINE_CONFIG_DIR` and `NOVEL_PIPELINE_LIBRARY_DIR` when running tests so they never touch your real configuration or library:
+
+```bash
+NOVEL_PIPELINE_CONFIG_DIR=$(mktemp -d) NOVEL_PIPELINE_LIBRARY_DIR=$(mktemp -d) python -m pytest -q
+```
 
 The desktop was removed on offline/fake-provider regression, real local FFmpeg
 rendering and a browser smoke against fake providers. Those checks do not
@@ -100,3 +112,4 @@ YouTube channel yourself.
 - **Cannot connect UI:** run `np run dev`, then open port 5173. Its dev API uses port 8765, independently of other apps on port 8000. The built application (`python -m backend`) uses port 8000 by default. Use localhost or 127.0.0.1, not a LAN hostname.
 - **Missing FFmpeg/FFprobe:** install the system `ffmpeg` package and verify both binaries are on PATH.
 - **Configuration permission error:** point `NOVEL_PIPELINE_CONFIG_DIR` at a writable persistent directory.
+- **“Thư mục thư viện chưa sẵn sàng”:** mount the library drive, or change **Thiết lập → Thư viện** to a writable folder.

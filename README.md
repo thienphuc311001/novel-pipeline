@@ -11,26 +11,28 @@ Process raw Chinese/Vietnamese web-novel files into clean, reviewable, chunked o
 ### Complete Workflow
 
 ```
-Raw TXT / ZIP
-  → Extract / Merge
-  → Chapter Normalize
-  → Detect & Remove Duplicate Chapters
-  → Detect chapters / preview consecutive chapter groups
-  → Create exact TXT / JSON files per group
-  → Clean and TTS-chunk each selected group independently
-  → Generate group thumbnails / sequential resumable audiobooks
-  → Sequential hardware-accelerated MP4 batch
-  → Sequential YouTube uploads with per-group recovery
+One TXT / ZIP  →  Tiếp  →  title + 3 images  →  Tạo video
+  → Chapter Normalize, Detect & Remove Duplicate Chapters
+  → Exact TXT / JSON for the whole story
+  → Clean and TTS-chunk, thumbnail, resumable audiobook (vi-VN-HoaiMyNeural)
+  → Hardware-accelerated MP4: <library>/<story_slug>/<SESSION>/<SESSION>.mp4
+  → (optional, manual) YouTube upload
 ```
 
-### Saved work sessions
+### One click, one video
 
-- **Phiên làm việc** lists saved sessions with the story title, last workflow step, and save time, on the sessions screen.
-- **Lưu phiên** saves immediately. Web drafts auto-save after 1.5 seconds of idle editing and job completion. Save before closing a browser tab. If a job is running, stop it and wait for the worker to exit before closing the server.
-- Reopening a session restores edited text, chapter groups, processing settings, selected groups, upload drafts, and the open step. It does not automatically restart an upload or batch.
-- Existing audio/video files stay in their original job folders. Missing files are reported; normal provenance checks still reject changed or incomplete outputs. Completed per-group job state is recovered from disk when it is newer than the session snapshot.
-- Session JSON files are stored in `sessions/` under the app configuration directory (normally `~/.config/novel-pipeline-v2/sessions/`, or beneath `NOVEL_PIPELINE_CONFIG_DIR`). Google credentials remain in the OS keyring.
-- Choose **Phiên mới** or load another input to start a separate session. Existing sessions remain selectable.
+- Three screens: **Chọn file** (one TXT or ZIP) → **Tùy chọn video** (title, thumbnail background, page picture, QR picture) → **Tạo video**. The `make_video` job runs every stage without stopping.
+- It pauses only when chapter numbering has gaps or repeats: the options screen shows them and asks for one confirmation tied to the current text.
+- A failed TTS chunk never loses finished work. The run screen lists failed chunks; fix the text if needed and press **Chạy tiếp**.
+- The narration and channel intro voice is always `vi-VN-HoaiMyNeural`. There is no chapters-per-group choice, no multi-file merge, and no automatic YouTube upload.
+
+### Library sessions
+
+- Each video has its own folder: `<library_dir>/<story_slug>/<SESSION>/`, with `library_dir` defaulting to `/mnt/Kingston/book/Novel`. *Xích Tâm Tuần Thiên*, chapters 1–10 → `xich_tam_tuan_thien/XTTT01-10/XTTT01-10.mp4`.
+- The folder holds `session.json`, a copy of the source file in `source/`, the text, audio chunks, thumbnail and video. The session is written when **Tạo video** starts and autosaves afterwards.
+- The same title and chapter range reopen and continue that session; different text under the same name is refused instead of overwriting.
+- The library drive must be mounted; otherwise **Tạo video** stays disabled with the reason.
+- **Phiên** lists every session in the library with its name, status and folder. Reopening restores text, options and screen without starting a job. Google credentials remain in the OS keyring.
 
 ### Stage 1: Chapter Normalization
 
@@ -45,53 +47,49 @@ Raw TXT / ZIP
 - **Spacing normalization** - Collapses repeated spaces, fixes punctuation spacing
 - **Encoding detection** - UTF-8/16/32 BOM, cp1258 (Vietnamese), cp1252, latin-1
 
-### Stage 2: Detect Chapters & Group
+### Stage 2: Detect Chapters
 
 - Detects configured headings losslessly, including Chương, Chuong, Chapter, Hồi, and Quyển.
 - Uses the same clock/countdown guard as Stage 1, so stamps such as `【4:59:50】` never count as headings.
-- Shows count, exact first/last headings, numbering gaps/repetitions/resets, and all group ranges.
-- Groups consecutive entries by 10, 20 (default), 25, 50, or a custom count; never sorts/renumbers.
-- When missing numbers make heading-count groups unsafe, offers confirmed numeric ranges and splits only at verified group-start headings.
-- Saves `final.txt` and `final.json` per group plus a validated `chapter_groups.json` manifest.
-- Concatenating group TXT files exactly reproduces the current Step 2 source text, including the preamble and original line endings.
+- Shows the first/last chapter numbers, count, and numbering gaps/repetitions/resets; never sorts/renumbers.
+- The chapter range names the session (`XTTT01-10`); the whole file is one video.
+- Saves `final.txt` and `final.json` for the whole story; they exactly reproduce the normalized text.
 - Does **not** clean text or create TTS chunks. Title history remains available.
 
 ### Stage 3: Thumbnail & Audiobook
 
-- Unchecked TTS checklists; select an individual image for the highlighted group's `thumbnail.jpg` and exact first-chapter preview. The 1280×720 still reuses the video page's neon frame, panel palette, and bold title/chapter typography over an unblurred, full-bleed cover, with the labels in a dark band across the bottom 20%; it keeps the group range (for example `Chương 1-20`) while video pages name only their own chapter.
-- Delete any highlighted group from Steps 3–5, including missing/modified jobs; the manifest remembers deletions and existing files remain available.
+- The chosen background becomes `thumbnail.jpg`. The 1280×720 still reuses the video page's neon frame, panel palette, and bold title/chapter typography over an unblurred, full-bleed cover, with the labels in a dark band across the bottom 20%; it keeps the chapter range (for example `Chương 1-10`) while video pages name only their own chapter.
 - Cleans only a TTS working copy, then writes separate ordered `tts_chunks.json` plans (layout-aware pages measured against the real page band, with a 700-character soft search estimate).
-- Sequential groups with existing bounded concurrency, full-chunk retries and fingerprinted resume inside each group.
-- Incomplete groups retain detailed failures and successful audio; later groups continue.
+- Bounded concurrency, full-chunk retries and fingerprinted resume; the voice is fixed to `vi-VN-HoaiMyNeural`.
+- An incomplete audiobook retains detailed failures and successful audio, and never reaches the video stage.
 - Exact effective text and MP3 hashes live in `audio_chunks/manifest.json`; final merges record their ordered inputs. The merge rebuilds continuous decoded audio timestamps to prevent MP3 padding from shifting page timing.
-- Group outputs include `final.txt`, `final.json`, `thumbnail.jpg`, `audio_chunks/`, `audiobook.mp3`, `render_pages/`, `video_timeline.json`, and `<title>_<chapter>.mp4`.
-- Failed-chunk editing persists separate overrides. Partial merge requires explicit approval.
-- Visible current-group/overall progress; Cancel preserves completed files and stops queued groups.
+- Session outputs include `final.txt`, `final.json`, `thumbnail.jpg`, `audio_chunks/`, `audiobook.mp3`, `render_pages/`, `video_timeline.json`, and `<SESSION>.mp4`.
+- Failed-chunk editing persists separate overrides.
+- Visible step and progress; Cancel preserves completed files.
 
 ### Stage 4: Create Video
 
-- **Automatic inputs** - Uses the current Step 3 thumbnail and audiobook without another upload
+- **Automatic inputs** - Uses the Stage 3 thumbnail and audiobook without another upload
 - **Verified acceleration** - Detects the GPU and performs a real test encode before selecting VA-API, Quick Sync, NVENC, AMF, or VideoToolbox
 - **Reliable fallback** - Retries with the next verified encoder and always keeps `libx264` as the CPU fallback
-- **Exact text pages** - One 1920×1080 minimal neon-theater page per TTS chunk, with a centered 95% frame over the blurred thumbnail. Only the title, that page's own chapter label (for example `Chương 7`, never the whole group range), divider, and exact spoken text appear. Body text renders at a fixed 36px inside a fixed 1150px column; each page fills roughly 90–98% of the measured body band (dense prose packs more characters than dialogue), a page that would need more than the available band is reported with the affected chunk so Step 3 can re-split it, while short chapter headings/tails simply show fewer lines.
-- **Two required page pictures** - Add a 1:1 image (left slot) and a QR scan image (right slot) in the Create Video step before rendering; both are copied byte-identically into the job folder and Step 4 refuses to run without them. Pages draw each picture resized only (aspect preserved, never cropped/filtered/overprinted/backgrounded) inside a fixed 305×305 square flush in the frame's top corners with corners rounded like the frame. A full-frame preview renders the exact final page with the same pictures before any video is created; changing either picture re-renders the pages.
+- **Exact text pages** - One 1920×1080 minimal neon-theater page per TTS chunk, with a centered 95% frame over the blurred thumbnail. Only the title, that page's own chapter label (for example `Chương 7`, never the whole range), divider, and exact spoken text appear. Body text renders at a fixed 36px inside a fixed 1150px column; each page fills roughly 90–98% of the measured body band (dense prose packs more characters than dialogue), a page that would need more than the available band is reported with the affected chunk so Step 3 can re-split it, while short chapter headings/tails simply show fewer lines.
+- **Two required page pictures** - A 1:1 image (left slot) and a QR scan image (right slot) are chosen on the options screen; both are copied byte-identically into the session folder and the video refuses to render without them. Pages draw each picture resized only (aspect preserved, never cropped/filtered/overprinted/backgrounded) inside a fixed 305×305 square flush in the frame's top corners with corners rounded like the frame. Changing either picture re-renders the pages.
 - **Measured VFR timing** - FFprobe reads each MP3 duration; cached pages form a static-duration timeline muxed with the final audiobook. Partial audiobooks are blocked, and a page that cannot fit even after gap compression reports the affected chunk together with its line count and required pixels.
 - **YouTube-ready MP4** - Creates H.264 video with live progress, VFR timing validation, and clean cancellation
-- **Input-relative jobs** - The job folder is always created beside the first Step 1 input; there is no output-folder override, so generated files never use a temporary folder
-- **Sequential groups** - Select a subset; validated current MP4s are skipped, failures remain isolated.
+- **Library folder** - Output always goes to the session folder in `library_dir`, never a temporary folder; a valid current MP4 is skipped on rerun.
 
-### Stage 5: YouTube Upload
+### Stage 5: YouTube Upload (manual)
 
-- Uses the current Step 4 MP4 and Step 3 thumbnail automatically.
+- Never automatic: opened from the finished video, uploads only when you press **Tải lên**.
+- Uses the session's MP4 and thumbnail.
 - Connects through the system browser; credentials and resumable session URLs live in the OS credential store.
 - Reviews editable title, description, tags, category, visibility, made-for-kids, AI content disclosure, playlist, and optional publication time.
 - Remembers the tags of successfully uploaded videos by story title. When the same story is selected again, tags load automatically; the uploaded-story picker can reuse tags from another story without changing the video title. Saved tags stay available across work sessions and app restarts.
 - Shows transferred bytes, percentage, and speed, with bounded retries and saved-session recovery.
 - Stores `youtube_upload.json` in the job folder; another video upload requires explicit action.
 - Retries thumbnail and playlist failures independently using the saved video ID.
-- Uploads selected groups sequentially; completed uploads are skipped and authentication failures pause for reconnect.
-- Shared metadata and individual titles; started sessions use frozen metadata, with a separate post-upload metadata editor.
-- Every group retains its own `youtube_upload.json`; uncertain uploads never automatically create another video.
+- A completed upload is not repeated; started uploads use frozen metadata, with a separate post-upload metadata editor.
+- Uncertain uploads never automatically create another video.
 
 See [YouTube setup and recovery](USAGE.md#step-5-youtube-upload) before first use.
 
@@ -129,7 +127,7 @@ when either exits. `npm run dev` is the equivalent without global registration.
 ### Headless CLI
 
 ```bash
-python -m pipeline run /path/story.txt --title "My story" --group-size 20 --prepare --export zip
+python -m pipeline run /path/story.txt --title "My story" --thumbnail bg.jpg --cover cover.png --qr qr.png
 python -m pipeline sessions
 ```
 
@@ -139,19 +137,17 @@ See [installation](INSTALL.md) and [web/CLI usage](USAGE.md#local-web-workspace)
 
 ### Quick Start
 
-1. **Load Files** - Select TXT or ZIP files
-2. **Normalize Chapters** - Detect and clean chapter structure
-3. **Detect Chapters & Group** - Choose a chapter count and create exact group files
-4. **Generate media** - Select groups, choose a shared cover, and start TTS
-5. **Create Videos** - Render selected groups, automatically skipping valid completed MP4s
-6. **Start Uploads** - Connect your channel, review shared metadata/per-group titles, and upload selected groups
+1. **Chọn file** - One TXT or ZIP, then **Tiếp**
+2. **Tùy chọn video** - Story title and three images; confirm chapter gaps only if asked
+3. **Tạo video** - Watch progress; the MP4 lands in `<library_dir>/<story_slug>/<SESSION>/`
+4. **Đăng YouTube (thủ công)** - Optional, from the finished video
 
 Open **Nhật ký** at any time: the job panel keeps finished results and the
 live log for every step, without interrupting a running job.
 
 ### Configuration
 
-Settings are stored in `~/.config/novel-pipeline-v2/config.json` (or `XDG_CONFIG_HOME`).
+Settings are stored in `~/.config/novel-pipeline-v2/config.json` (or `XDG_CONFIG_HOME`). Sessions and videos are stored in the library folder (**Thiết lập → Thư viện**, `library_dir`, default `/mnt/Kingston/book/Novel`), or in `NOVEL_PIPELINE_LIBRARY_DIR` when that is set.
 
 ## Project Structure
 
@@ -231,11 +227,11 @@ Unifies and preserves the behavior of three existing novel-processing tools:
 
 ## TTS text preprocessing
 
-Audiobook preparation now runs **safe clean → deterministic TTS sanitization → sentence-aware chunking → Edge TTS**. Original TXT and canonical chapter-group files are preserved. The TTS profile keeps quotes, brackets, numbers and symbols instead of applying the older global symbol-to-word map.
+Audiobook preparation now runs **safe clean → deterministic TTS sanitization → sentence-aware chunking → Edge TTS**. Original TXT and the canonical `final.txt`/`final.json` are preserved. The TTS profile keeps quotes, brackets, numbers and symbols instead of applying the older global symbol-to-word map.
 
 Settings → **TTS & UI** exposes preprocessing enablement, URL/email policy, decorative emoji removal and one-sentence-per-line. Advanced JSON supports abbreviation lists and explicit boilerplate/footnote patterns. URL policy defaults to `remove`; email defaults to `keep`. CJK, encoding damage and replacement characters are diagnosed, not guessed or translated. Chinese chapter headers and numerals remain supported as structural input.
 
-Preprocessing runs before chunking, including failed-chunk replacement preparation. Plans include versions/configuration so stale text plans are rebuilt; audio resumes only when chunk text and voice match. Changed plans retain old override files and report that they were not applied. Large legacy inputs and grouped TTS preparation run on workers with cancellation.
+Preprocessing runs before chunking, including failed-chunk replacement preparation. Plans include versions/configuration so stale text plans are rebuilt; audio resumes only when chunk text and voice match. Changed plans retain old override files and report that they were not applied. Large inputs and TTS preparation run on workers with cancellation.
 
 See [implementation plan](TTS_PREPROCESSING_PLAN.md) and [validation report](TTS_PREPROCESSING_REPORT.md). Offline benchmark:
 
