@@ -7,16 +7,16 @@ import { Confirm, Field, Panel, Toggle } from "./workflow";
 
 export const actionLabels: Record<string, string> = {
   import: "Nhập bản thảo",
+  load: "Đọc file bản thảo",
+  make_video: "Tạo video",
   normalize: "Chuẩn hóa",
   edit: "Lưu văn bản",
-  group: "Nhóm chương",
   prepare: "Lập kế hoạch TTS",
   thumbnail: "Tạo thumbnail",
   tts: "Tạo âm thanh",
   merge_partial: "Ghép âm thanh thiếu chunk",
   edit_chunk: "Sửa chunk",
-  delete_group: "Xóa nhóm",
-  video: "Tạo video",
+  video: "Dựng video",
   preview: "Xem trước video",
   export: "Xuất tệp",
   youtube_connect: "Kết nối YouTube",
@@ -349,7 +349,7 @@ export function JobBar({ w }: { w: Workspace }) {
         <div className="jobbar" role="status">
           <Loader2 className="size-5 shrink-0 animate-spin" aria-hidden="true" />
           <div className="jobbar-copy">
-            <p><strong>{actionLabels[active.action] ?? active.action}</strong>{active.status === "stopping" ? " — đang dừng" : ""}{w.chainLeft > 0 ? <span className="jobbar-next"> · còn {w.chainLeft} bước</span> : null}</p>
+            <p><strong>{actionLabels[active.action] ?? active.action}</strong>{active.status === "stopping" ? " — đang dừng" : ""}</p>
             <p className="jobbar-msg">{active.progress.message || "Đang xử lý…"}</p>
             <div className="jobbar-track"><div style={{ width: `${percent ?? 8}%` }} className={percent === null ? "is-indeterminate" : ""} /></div>
           </div>

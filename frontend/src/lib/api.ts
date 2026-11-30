@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { JsonObject, Settings } from "./types";
 import {
-  groupingSchema,
   jobSchema,
   logSchema,
   outputSchema,
@@ -51,7 +50,6 @@ export const api = {
   jobs: () => request("/jobs", z.array(jobSchema)),
   sessions: () => request("/sessions", z.array(sessionSchema)),
   outputs: () => request("/outputs", z.array(outputSchema)),
-  grouping: (size: number) => request(`/grouping?size=${size}`, groupingSchema),
   run: (action: string, options: JsonObject) =>
     request("/jobs", jobSchema, {
       method: "POST",
@@ -73,7 +71,8 @@ export const api = {
     }),
   open: (id?: string) =>
     request(
-      id ? `/sessions/${encodeURIComponent(id)}/open` : "/sessions/new",
+      // Session ids are `story_slug/NAME`: encode each segment, keep the slash.
+      id ? `/sessions/${id.split("/").map(encodeURIComponent).join("/")}/open` : "/sessions/new",
       snapshotSchema,
       { method: "POST" },
     ),

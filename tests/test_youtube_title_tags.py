@@ -25,11 +25,11 @@ class UploadedTitleTagTests(WebWorkspaceMixin, unittest.TestCase):
     def upload(self, group_ids, transport, **options):
         self.auth.transport = transport
         with youtube_auth(self.auth):
-            return self.run_job("upload", {"group_ids": list(group_ids), **options}, expect=None)
+            return self.run_job("upload", {**options}, expect=None)
 
     def video_groups(self, count=1):
-        ids = self.group_story(1)[:count]
-        self.video_ready(ids)
+        ids = [self.unit_story().group_id][:count]
+        self.video_ready()
         return ids
 
     def test_completed_upload_saves_story_tags_and_next_video_loads_them(self):
@@ -59,7 +59,7 @@ class UploadedTitleTagTests(WebWorkspaceMixin, unittest.TestCase):
     @unittest.expectedFailure  # Gap G2: opening a story does not import tags from a completed upload.
     def test_existing_completed_upload_is_imported_when_its_story_is_opened(self):
         self.import_story()
-        self.group_story(1)
+        [self.unit_story().group_id]
         folder = Path(self.state()["groups"][0]["output_dir"])
         (folder / "youtube_upload.json").write_text(json.dumps({
             "schema_version": 1, "status": "completed", "video_id": "old123",
@@ -84,7 +84,7 @@ class UploadedTitleTagTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertEqual(job["status"], "completed", job)
         snippet = transport.calls[0][2]["json"]["snippet"]
         self.assertEqual(snippet["tags"], ["tag B"])
-        self.assertEqual(snippet["title"], "Bắc Tống | Chương 1")
+        self.assertEqual(snippet["title"], "Bắc Tống | Chương 1-3")
 
     def test_pending_upload_keeps_frozen_tags_and_rejected_upload_uses_story_tags(self):
         self.import_story()
@@ -120,15 +120,15 @@ class UploadedTitleTagTests(WebWorkspaceMixin, unittest.TestCase):
         self.assertEqual(job["status"], "completed", job)
         self.assertEqual(transport.calls[0][2]["json"]["snippet"]["tags"], ["tag mới"])
 
-    def test_group_upload_uses_story_tags_and_records_confirmed_result(self):
+    def test_upload_uses_story_tags_and_records_confirmed_result(self):
         self.import_story()
-        ids = self.video_groups(2)
+        ids = self.video_groups()
         self.settings.remember_uploaded_title_tags("Bắc Tống", ["chung", "bắc tống"])
-        transport = ScriptedSession(START, COMPLETE, Response(), START, COMPLETE, Response())
+        transport = ScriptedSession(START, COMPLETE, Response())
         job = self.upload(ids, transport)
         self.assertEqual(job["status"], "completed", job)
         created = [call[2]["json"]["snippet"]["tags"] for call in transport.calls if "json" in call[2]]
-        self.assertEqual(created, [["chung", "bắc tống"]] * 2)
+        self.assertEqual(created, [["chung", "bắc tống"]])
         # A confirmed video whose follow-up failed still records the tags it was uploaded with.
         folder = Path(self.state()["groups"][0]["output_dir"])
         saved = json.loads((folder / "youtube_upload.json").read_text())

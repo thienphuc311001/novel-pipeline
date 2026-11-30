@@ -3,7 +3,6 @@ import { api } from "@/lib/api";
 import type {
   Draft,
   Job,
-  JobStep,
   JsonObject,
   Screen,
   Settings,
@@ -15,24 +14,21 @@ import { draftSchema, eventSchema, screenSchema } from "@/lib/schemas";
 
 export const screens: Screen[] = [
   "input",
-  "normalize",
-  "tts",
-  "video",
+  "options",
+  "run",
   "youtube",
   "sessions",
   "settings",
 ];
 const defaultDraft: Draft = {
   screen: "input",
-  paths: "",
-  sort: "natural",
+  path: "",
   title: "",
-  groupSize: 20,
   text: "",
   thumbnail: "",
   cover: "",
   qr: "",
-  selected: [],
+  confirmed: "",
   metadata: {
     title: "",
     description: "",
@@ -46,42 +42,26 @@ const defaultDraft: Draft = {
   },
   tagsText: "",
   tagsEdited: false,
-  titles: {},
   chunkEdits: {},
   settings: null,
   settingsJson: null,
 };
-function restoreDraft(
+/** Where a story opens when nothing names a screen: the furthest step it has reached. */
+export function startScreen(state: Snapshot): Screen {
+  if (state.groups.length) return "run";
+  return state.text ? "options" : "input";
+}
+export function restoreDraft(
   state: Snapshot,
   settings: Settings,
   useHash = true,
 ): Draft {
-  const legacyTab =
-    typeof state.ui_state.tab === "number" &&
-    state.ui_state.tab >= 0 &&
-    state.ui_state.tab < 5
-      ? state.ui_state.tab
-      : 0;
-  const panels = state.ui_state.panels;
-  const panel =
-    panels && typeof panels === "object" && !Array.isArray(panels)
-      ? (panels as JsonObject)[
-          ["group4", "group5", "group6"][Math.max(0, legacyTab - 2)]
-        ]
-      : undefined;
-  const selected =
-    panel && typeof panel === "object" && !Array.isArray(panel)
-      ? (panel as JsonObject).checked
-      : undefined;
+  const ui = state.ui_state;
   const parsed = draftSchema.safeParse(
-    state.ui_state.web_draft ?? {
-      screen: screens[legacyTab],
-      cover: state.ui_state.cover_image ?? "",
-      qr: state.ui_state.qr_image ?? String(settings.qr_image_path ?? ""),
-      selected: selected ?? [],
-      metadata:
-        state.ui_state.group_upload_metadata ?? state.ui_state.upload_metadata,
-      titles: state.ui_state.upload_titles ?? defaultDraft.titles,
+    ui.web_draft ?? {
+      cover: ui.cover_image ?? undefined,
+      qr: ui.qr_image ?? undefined,
+      metadata: ui.group_upload_metadata ?? ui.upload_metadata,
     },
   );
   if (!parsed.success)
@@ -90,37 +70,25 @@ function restoreDraft(
     );
   const draft = parsed.data;
   const hash = screenSchema.safeParse(location.hash.slice(1));
-  const legacySizes = [10, 20, 25, 50];
-  const legacyIndex = state.ui_state.group_size;
-  const legacySize =
-    typeof legacyIndex === "number"
-      ? legacyIndex === 4 && typeof state.ui_state.custom_size === "number"
-        ? state.ui_state.custom_size
-        : legacySizes[legacyIndex]
-      : undefined;
-  const savedScreen =
-    draft.screen && screens.indexOf(draft.screen) < 5
-      ? draft.screen
-      : screens[legacyTab];
   const tagsEdited = draft.tagsEdited ?? Boolean(draft.metadata?.tags.length);
   const tags = tagsEdited
     ? (draft.metadata?.tags ?? [])
     : (state.youtube_tags.current ?? []);
+  // The three images default to the last ones used (spec §5): one story after another.
+  const remembered = (key: string) => String(settings[key] ?? "");
   return {
     ...defaultDraft,
-    title: state.title,
+    title: state.session_id ? state.title : state.story.suggested_title || state.title,
     text: state.text,
-    qr: String(settings.qr_image_path ?? ""),
     ...draft,
+    thumbnail: draft.thumbnail || remembered("last_thumbnail_image"),
+    cover: draft.cover || remembered("last_cover_image"),
+    qr: draft.qr || remembered("qr_image_path"),
     tagsText: tagsEdited
       ? (draft.tagsText ?? tags.join(", "))
       : tags.join(", "),
     tagsEdited,
-    groupSize:
-      typeof state.ui_state.web_group_size === "number"
-        ? state.ui_state.web_group_size
-        : (draft.groupSize ?? legacySize ?? 20),
-    screen: useHash && hash.success ? hash.data : savedScreen,
+    screen: useHash && hash.success ? hash.data : (draft.screen ?? startScreen(state)),
     metadata: { ...defaultDraft.metadata, ...draft.metadata, tags },
     settings: draft.settings ?? settings,
   };
@@ -155,6 +123,8 @@ export function useWorkspace(): Workspace {
     if (previous) {
       updateDraft((old) => {
         const changedStory = next.title !== previous.title;
+        // A newly loaded file proposes its own title; the confirmation belongs to the old text.
+        const newFile = next.source_path !== previous.source_path || (!next.session_id && next.text !== previous.text);
         const automaticTags = changedStory || !old.tagsEdited;
         const tags = automaticTags
           ? (next.youtube_tags.current ?? [])
@@ -162,7 +132,9 @@ export function useWorkspace(): Workspace {
         return {
           ...old,
           text: next.text !== previous.text ? next.text : old.text,
-          title: changedStory ? next.title : old.title,
+          title: newFile ? next.story.suggested_title || next.title || old.title
+            : changedStory && next.title ? next.title : old.title,
+          confirmed: newFile ? "" : old.confirmed,
           tagsEdited: changedStory ? false : old.tagsEdited,
           metadata: { ...old.metadata, tags },
           tagsText: automaticTags ? tags.join(", ") : old.tagsText,
@@ -218,13 +190,9 @@ export function useWorkspace(): Workspace {
     });
   }, [applyState, perform]);
   const uiPayload = useCallback((): JsonObject => {
-    const tab = screens.indexOf(draftRef.current.screen);
-    return {
-      ...stateRef.current?.ui_state,
-      tab: tab < 5 ? tab : (stateRef.current?.ui_state.tab ?? 0),
-      web_group_size: draftRef.current.groupSize,
-      web_draft: draftRef.current,
-    };
+    const { web_group_size: _size, group_size: _legacy, custom_size: _custom, ...ui } =
+      stateRef.current?.ui_state ?? {};
+    return { ...ui, web_draft: draftRef.current };
   }, []);
   const save = useCallback(async () => {
     await perform(async () => {
@@ -251,32 +219,6 @@ export function useWorkspace(): Workspace {
       }),
     [perform, uiPayload],
   );
-  // Client-side chain: start each following step only after the previous job completes.
-  const chain = useRef<JobStep[]>([]);
-  const chainJob = useRef<string | null>(null);
-  const [chainLeft, setChainLeft] = useState(0);
-  const runSteps = useCallback(
-    async (steps: JobStep[]) => {
-      const [first, ...rest] = steps;
-      if (!first) return;
-      const job = await run(first.action, first.options);
-      chain.current = job ? rest : [];
-      chainJob.current = job ? job.id : null;
-      setChainLeft(job ? rest.length : 0);
-    },
-    [run],
-  );
-  useEffect(() => {
-    const job = jobs.find((row) => row.id === chainJob.current);
-    if (!job || ["queued", "running", "stopping"].includes(job.status)) return;
-    const rest = chain.current;
-    chainJob.current = null;
-    chain.current = [];
-    setChainLeft(0);
-    // Not cancelled on re-render: the refs are already cleared, so frequent job updates must not drop the next step.
-    if (job.status === "completed" && rest.length)
-      window.setTimeout(() => void runSteps(rest), 300);
-  }, [jobs, runSteps]);
   const dismissNotice = useCallback(() => setNotice(""), []);
   const open = useCallback(
     async (id?: string) => {
@@ -384,8 +326,6 @@ export function useWorkspace(): Workspace {
     dismissNotice,
     connection,
     run,
-    runSteps,
-    chainLeft,
     perform,
     refresh,
     save,

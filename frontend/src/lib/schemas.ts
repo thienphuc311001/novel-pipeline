@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type {
   Draft,
+  Chapters,
   Group,
-  Grouping,
   Job,
   LogLine,
   Metadata,
@@ -110,38 +110,25 @@ const groupSchema: ResponseSchema<Group> = z
       .passthrough(),
   })
   .passthrough();
-export const groupingSchema: ResponseSchema<Grouping> = z.object({
-  headings: z
-    .array(
-      z
-        .object({
-          number: z.number(),
-          heading: z.string(),
-          line: z.number(),
-          start: z.number(),
-          end: z.number(),
-        })
-        .passthrough(),
-    )
-    .default([]),
-  groups: z
-    .array(
-      z
-        .object({
-          label: z.string().optional(),
-          range_label: z.string(),
-          chapters: z.array(z.unknown()).optional(),
-          start: z.number(),
-          end: z.number(),
-        })
-        .passthrough(),
-    )
-    .default([]),
-  warnings: z.array(z.string()).default([]),
-  requires_numeric_boundaries: z.boolean().default(false),
-  numeric_available: z.boolean().default(false),
-  confirmation_fingerprint: z.string().default(""),
-  error: z.string().optional(),
+const chaptersSchema: ResponseSchema<Chapters> = z
+  .object({
+    first: z.number().nullable(),
+    last: z.number().nullable(),
+    count: z.number(),
+    expected_count: z.number().default(0),
+    requires_confirmation: z.boolean(),
+    missing: z.array(z.number()).default([]),
+    gap_detail: z.string().default(""),
+    warnings: z.array(z.string()).default([]),
+    error: z.string().nullable().optional(),
+    fingerprint: z.string().default(""),
+  })
+  .passthrough();
+const storySchema = z.object({
+  chapters: chaptersSchema.nullable(),
+  suggested_title: z.string().default(""),
+  library: z.object({ path: z.string(), ok: z.boolean(), error: z.string() }),
+  session_name: z.string().nullable(),
 });
 export const outputSchema: ResponseSchema<OutputFile> = z.object({
   path: z.string(),
@@ -172,7 +159,7 @@ export const snapshotSchema: ResponseSchema<Snapshot> = z.object({
       .object({ message: z.string(), severity: z.string().optional() })
       .passthrough(),
   ),
-  grouping: groupingSchema,
+  story: storySchema,
   outputs: z.array(outputSchema),
   session_id: z.string().nullable(),
   ui_state: object,
@@ -201,9 +188,11 @@ export const jobSchema: ResponseSchema<Job> = z.object({
 });
 export const sessionSchema: ResponseSchema<Session> = z.object({
   id: z.string(),
+  name: z.string(),
   title: z.string(),
   updated_at: z.string(),
-  step: z.union([z.string(), z.number()]),
+  status: z.enum(["ready", "running", "tts_incomplete", "video_done"]),
+  folder: z.string(),
 });
 export const logSchema: ResponseSchema<LogLine> = z.object({
   sequence: z.number(),
@@ -213,26 +202,23 @@ export const logSchema: ResponseSchema<LogLine> = z.object({
 });
 export const screenSchema = z.enum([
   "input",
-  "normalize",
-  "tts",
-  "video",
+  "options",
+  "run",
   "youtube",
   "sessions",
   "settings",
 ]);
 export const draftSchema: ResponseSchema<Partial<Draft>> = z.object({
-  screen: screenSchema.optional(),
-  paths: z.string().optional(),
-  sort: z.enum(["natural", "selection", "name"]).optional(),
+  // A screen of the old 5-step wizard is dropped rather than failing the whole draft.
+  screen: screenSchema.optional().catch(undefined),
+  path: z.string().optional(),
   title: z.string().optional(),
-  groupSize: z.number().int().positive().optional(),
   text: z.string().optional(),
   thumbnail: z.string().optional(),
   cover: z.string().optional(),
   qr: z.string().optional(),
-  selected: z.array(z.string()).optional(),
+  confirmed: z.string().optional(),
   metadata: metadataSchema.optional(),
-  titles: z.record(z.string()).optional(),
   chunkEdits: z.record(z.string()).optional(),
   settings: settingsSchema.nullable().optional(),
   settingsJson: z.string().nullable().optional(),
@@ -245,4 +231,5 @@ export const eventSchema = z.object({
   state_revision: z.number().optional(),
 });
 export const pathsSchema = z.object({ paths: z.array(z.string()) });
-export const savedSessionSchema = z.object({ id: z.string() });
+// `id` is null until make_video names the session (spec §2.4).
+export const savedSessionSchema = z.object({ id: z.string().nullable() });

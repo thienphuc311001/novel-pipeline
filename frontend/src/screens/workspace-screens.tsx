@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, FolderOpen, Save, Settings2 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { Settings, Workspace } from "@/lib/types";
+import type { SessionStatus, Settings, Workspace } from "@/lib/types";
 import { settingsSchema } from "@/lib/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,12 @@ import { AssetField, Confirm, Field, Toggle } from "@/components/workflow";
 import { More } from "@/components/wizard";
 
 const settingSections: { title: string; fields: [string, string][] }[] = [
+  {
+    title: "Thư viện",
+    fields: [
+      ["library_dir", "Thư mục thư viện — mỗi truyện một thư mục con"],
+    ],
+  },
   {
     title: "Nhập bản thảo",
     fields: [
@@ -63,19 +69,16 @@ const settingSections: { title: string; fields: [string, string][] }[] = [
       ["export_encoding", "Mã hóa tệp xuất"],
       ["filename_template", "Mẫu tên tệp — dùng {tag}"],
       ["zip_include_manifest", "Kèm manifest trong ZIP"],
-      ["zip_folder_per_range", "Tạo thư mục ZIP theo khoảng chương"],
     ],
   },
   {
-    title: "TTS & intro kênh",
+    title: "TTS & intro kênh (giọng HoaiMy)",
     fields: [
-      ["tts_voice", "Giọng Edge-TTS"],
       ["tts_max_concurrency", "Số yêu cầu TTS đồng thời"],
       ["tts_timeout_seconds", "Timeout mỗi yêu cầu (giây)"],
       ["tts_retry_count", "Số lần thử lại"],
       ["channel_intro_enabled", "Bật lời giới thiệu kênh"],
       ["channel_intro_text", "Nội dung intro kênh"],
-      ["channel_intro_voice", "Giọng intro (trống = giọng truyện)"],
     ],
   },
   {
@@ -114,7 +117,7 @@ export function SettingsScreen({ w }: { w: Workspace }) {
                 const value = settings[key];
                 if (typeof value === "boolean") return <Toggle key={key} label={label} checked={value} disabled={w.busy} onChange={next => update(key, next)} />;
                 return (
-                  <Field key={key} label={label} hint={key === "tts_voice" ? "Ví dụ vi-VN-HoaiMyNeural hoặc vi-VN-NamMinhNeural." : undefined}>{id => {
+                  <Field key={key} label={label} hint={key === "library_dir" ? "Ví dụ /mnt/Kingston/book/Novel. Video lưu ở <thư mục>/<ten_truyen>/<PHIÊN>/." : undefined}>{id => {
                     if (["quote_mode", "bracket_mode"].includes(key))
                       return (
                         <select id={id} className="select" value={String(value)} disabled={w.busy} onChange={event => update(key, event.target.value)}>
@@ -170,10 +173,17 @@ export function SettingsScreen({ w }: { w: Workspace }) {
   );
 }
 
+const statusLabels: Record<SessionStatus, string> = {
+  ready: "Chưa tạo video",
+  running: "Đang chạy",
+  tts_incomplete: "Thiếu âm thanh",
+  video_done: "Đã có video",
+};
+
 export function SessionsScreen({ w }: { w: Workspace }) {
   return (
     <section className="step-card">
-      <header className="step-head"><h1>Phiên làm việc</h1><p>Tự động lưu. Chọn một phiên để làm tiếp.</p></header>
+      <header className="step-head"><h1>Phiên làm việc</h1><p>Mỗi phiên là một video, lưu trong thư viện khi bấm Tạo video. Chọn một phiên để làm tiếp.</p></header>
       <div className="step-body">
         {w.sessions.length ? (
           <ul className="session-list">
@@ -183,17 +193,17 @@ export function SessionsScreen({ w }: { w: Workspace }) {
                 <li key={session.id} className={current ? "is-current" : ""}>
                   <FolderOpen className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{session.title || "Chưa đặt tên"}</p>
-                    <p className="text-xs text-muted-foreground">{new Date(session.updated_at).toLocaleString("vi-VN")}</p>
+                    <p className="truncate font-medium">{session.name}{session.title && <span className="font-normal text-muted-foreground"> · {session.title}</span>}</p>
+                    <p className="break-anywhere text-xs text-muted-foreground">{statusLabels[session.status]} · {new Date(session.updated_at).toLocaleString("vi-VN")} · {session.folder}</p>
                   </div>
                   {current ? <span className="badge">Đang mở</span> : (
-                    <Confirm label="Mở" title={`Mở ${session.title || "phiên này"}?`} description="Phiên hiện tại được lưu trước khi chuyển." disabled={w.busy} onConfirm={() => void w.open(session.id)} />
+                    <Confirm label="Mở" title={`Mở ${session.name}?`} description="Phiên hiện tại được lưu trước khi chuyển." disabled={w.busy} onConfirm={() => void w.open(session.id)} />
                   )}
                 </li>
               );
             })}
           </ul>
-        ) : <p className="empty">Chưa có phiên nào. Nhập bản thảo để bắt đầu.</p>}
+        ) : <p className="empty">Chưa có phiên nào. Chọn file truyện rồi bấm Tạo video.</p>}
         {!!w.state?.missing_artifacts.length && (
           <More title={`${w.state.missing_artifacts.length} tệp bị thiếu`}>
             <ul className="space-y-1 text-sm">{w.state.missing_artifacts.map(path => <li key={path} className="break-anywhere">{path}</li>)}</ul>
@@ -201,7 +211,6 @@ export function SessionsScreen({ w }: { w: Workspace }) {
         )}
       </div>
       <footer className="step-foot">
-        <Button variant="ghost" disabled={w.busy || !w.state} onClick={() => void w.save()}><Save aria-hidden="true" />Lưu ngay</Button>
         <Confirm variant="default" label="Phiên mới" title="Bắt đầu phiên mới?" description="Phiên hiện tại được lưu trước. Tệp trên ổ đĩa không bị xóa." disabled={w.busy || !w.state} onConfirm={() => void w.open()} />
       </footer>
     </section>
