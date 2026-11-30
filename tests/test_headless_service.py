@@ -78,6 +78,48 @@ class HeadlessWorkspaceTests(unittest.TestCase):
         self.assertEqual(state["ui_state"]["web_group_size"], 10)
         self.assertEqual(state["normalized_text"], self.service.document.normalized_text)
 
+    def test_delete_session_removes_only_its_own_group_media(self):
+        self.load_normalized()
+        self.perform("group", title="Truyện", size=2)
+        folders = [Path(group.output_dir) for group in self.service.document.chapter_groups]
+        novel_dir = folders[0].parent
+        (folders[0] / "audiobook.mp3").write_bytes(b"audio")
+        (novel_dir / "notes.txt").write_text("user file", encoding="utf-8")
+        first = self.service.save_session({})
+        self.service.new_session()
+        result = self.service.delete_session(first, delete_media=True)
+        self.assertFalse(result["current"])
+        self.assertTrue(all(not folder.exists() for folder in folders))
+        self.assertFalse((novel_dir / "chapter_groups.json").exists())
+        # Unknown files and the source input are left alone.
+        self.assertTrue((novel_dir / "notes.txt").is_file())
+        self.assertTrue(self.input.is_file())
+        self.assertNotIn(first, [row["id"] for row in self.service.sessions.list_sessions()])
+
+    def test_delete_session_keeps_media_shared_with_another_session(self):
+        self.load_normalized()
+        self.perform("group", title="Truyện", size=2)
+        folders = [Path(group.output_dir) for group in self.service.document.chapter_groups]
+        first = self.service.save_session({})
+        self.service.session_id = None
+        second = self.service.save_session({})
+        result = self.service.delete_session(second, delete_media=True)
+        self.assertTrue(all(folder.is_dir() for folder in folders))
+        self.assertEqual(len(result["skipped"]), len(folders))
+        self.assertEqual([row["id"] for row in self.service.sessions.list_sessions()], [first])
+
+    def test_delete_open_session_starts_blank_workspace(self):
+        self.load_normalized()
+        self.perform("group", title="Truyện", size=2)
+        folders = [Path(group.output_dir) for group in self.service.document.chapter_groups]
+        current = self.service.save_session({})
+        result = self.service.delete_session(current, delete_media=True)
+        self.assertTrue(result["current"])
+        self.assertIsNone(self.service.session_id)
+        self.assertEqual(self.service.document.chapter_groups, [])
+        self.assertTrue(all(not folder.exists() for folder in folders))
+        self.assertTrue(self.input.is_file())
+
     def test_downloads_exclude_unrelated_and_symlinked_job_files(self):
         self.load_normalized()
         self.perform("group", title="Truyện", size=20)

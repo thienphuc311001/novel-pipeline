@@ -117,6 +117,13 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/sessions", json={"ui": invalid_ui}).status_code, 422)
         self.assertEqual(self.client.get("/api/sessions").json(), [])
         self.assertEqual(self.client.post("/api/sessions/not-valid/open").status_code, 422)
+        self.assertEqual(self.client.delete("/api/sessions/not-valid").status_code, 422)
+        self.assertEqual(self.client.delete("/api/sessions/" + "a" * 32).status_code, 422)
+        saved = self.client.post("/api/sessions", json={"ui": {}}).json()["id"]
+        deleted = self.client.delete(f"/api/sessions/{saved}", params={"media": "true"})
+        self.assertEqual(deleted.status_code, 200)
+        self.assertTrue(deleted.json()["current"])
+        self.assertEqual(self.client.get("/api/sessions").json(), [])
         self.assertEqual(self.client.get("/api/jobs/missing").status_code, 404)
         self.assertEqual(self.client.post("/api/jobs/missing/stop").status_code, 404)
         self.assertEqual(self.client.get("/api/jobs/missing/logs").status_code, 404)

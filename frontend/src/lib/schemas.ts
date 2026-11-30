@@ -238,6 +238,7 @@ export const draftSchema: ResponseSchema<Partial<Draft>> = z.object({
   settingsJson: z.string().nullable().optional(),
   tagsText: z.string().optional(),
   tagsEdited: z.boolean().optional(),
+  autoVideo: z.boolean().optional(),
 });
 export const eventSchema = z.object({
   state: snapshotSchema.optional(),
@@ -246,3 +247,8 @@ export const eventSchema = z.object({
 });
 export const pathsSchema = z.object({ paths: z.array(z.string()) });
 export const savedSessionSchema = z.object({ id: z.string() });
+export const deletedSessionSchema = z.object({
+  deleted: z.array(z.string()),
+  skipped: z.array(z.string()),
+  current: z.boolean(),
+});

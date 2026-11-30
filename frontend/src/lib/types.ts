@@ -169,6 +169,8 @@ export interface Draft {
   chunkEdits: Record<string, string>;
   settings: Settings | null;
   settingsJson: string | null;
+  /** After audio: retry failed TTS automatically, then build the video. */
+  autoVideo: boolean;
 }
 export interface JobStep {
   action: string;
@@ -197,4 +199,17 @@ export interface Workspace {
   refresh: () => Promise<void>;
   save: () => Promise<void>;
   open: (id?: string) => Promise<void>;
+  deleteSession: (id: string, media: boolean) => Promise<void>;
+  /** Thumbnail (optional) → TTS, retrying failed groups, then video when pictures are set. */
+  runAuto: (plan: AutoPlan) => Promise<void>;
+  /** Remaining automatic step description while an automatic run is active. */
+  auto: string;
+}
+export interface AutoPlan {
+  groupIds: string[];
+  thumbnail?: string;
+  /** Replaces the first TTS job, e.g. edit_chunk (which saves the chunk then re-runs TTS). */
+  first?: JobStep;
+  /** Omitted: stop after audio. */
+  video?: { cover_image: string; qr_image: string };
 }

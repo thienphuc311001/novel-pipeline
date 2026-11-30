@@ -261,6 +261,9 @@ class JobManager:
     def new_session(self):
         return self._exclusive(self.service.new_session)
 
+    def delete_session(self, session_id, delete_media=False):
+        return self._exclusive(lambda: self.service.delete_session(session_id, delete_media))
+
     def preview_grouping(self, size):
         return self._exclusive(lambda: self.service.preview_grouping(size))
 

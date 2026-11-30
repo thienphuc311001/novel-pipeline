@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type {
+  AutoPlan,
   Draft,
   Job,
   JobStep,
@@ -12,6 +13,15 @@ import type {
   Session,
 } from "@/lib/types";
 import { draftSchema, eventSchema, screenSchema } from "@/lib/schemas";
+import { groupStatus } from "@/lib/pipeline";
+
+/** Automatic TTS re-runs for groups that still have failed chunks. */
+const AUTO_TTS_RETRIES = 3;
+/** Pause before a retry so a throttling TTS provider can recover. */
+const AUTO_RETRY_DELAY_MS = 5000;
+interface AutoRun extends AutoPlan {
+  retriesLeft: number;
+}
 
 export const screens: Screen[] = [
   "input",
@@ -50,6 +60,7 @@ const defaultDraft: Draft = {
   chunkEdits: {},
   settings: null,
   settingsJson: null,
+  autoVideo: true,
 };
 function restoreDraft(
   state: Snapshot,
@@ -266,6 +277,36 @@ export function useWorkspace(): Workspace {
     },
     [run],
   );
+  // Automatic run: TTS → retry groups with failed chunks → video. Survives only while this tab is open.
+  const autoRef = useRef<AutoRun | null>(null);
+  const [auto, setAuto] = useState("");
+  const stopAuto = useCallback((message?: string) => {
+    autoRef.current = null;
+    setAuto("");
+    if (message) setNotice(message);
+  }, []);
+  const autoStep = useCallback(
+    async (steps: JobStep[]) => {
+      await runSteps(steps);
+      // The job could not start (busy, validation error): do not leave a dangling plan.
+      if (!chainJob.current) stopAuto();
+    },
+    [runSteps, stopAuto],
+  );
+  const runAuto = useCallback(
+    async (plan: AutoPlan) => {
+      if (!plan.groupIds.length) return;
+      autoRef.current = { ...plan, retriesLeft: AUTO_TTS_RETRIES };
+      setAuto("Đang tạo âm thanh…");
+      await autoStep([
+        ...(plan.thumbnail
+          ? [{ action: "thumbnail", options: { group_ids: plan.groupIds, image_path: plan.thumbnail } }]
+          : []),
+        plan.first ?? { action: "tts", options: { group_ids: plan.groupIds } },
+      ]);
+    },
+    [autoStep],
+  );
   useEffect(() => {
     const job = jobs.find((row) => row.id === chainJob.current);
     if (!job || ["queued", "running", "stopping"].includes(job.status)) return;
@@ -274,10 +315,60 @@ export function useWorkspace(): Workspace {
     chain.current = [];
     setChainLeft(0);
     // Not cancelled on re-render: the refs are already cleared, so frequent job updates must not drop the next step.
-    if (job.status === "completed" && rest.length)
+    if (job.status === "completed" && rest.length) {
       window.setTimeout(() => void runSteps(rest), 300);
-  }, [jobs, runSteps]);
+      return;
+    }
+    const plan = autoRef.current;
+    if (!plan) return;
+    if (job.status === "cancelled") return stopAuto("Đã dừng chạy tự động.");
+    if (job.action === "video") {
+      const groups = stateRef.current?.groups ?? [];
+      const missing = groups.filter((group) => plan.groupIds.includes(group.group_id) && groupStatus(stateRef.current, group, "video") !== "done");
+      return stopAuto(missing.length ? `Tự động: còn ${missing.length} nhóm chưa có video.` : "Tự động: đã tạo xong âm thanh và video.");
+    }
+    if (job.action !== "tts" && job.action !== "edit_chunk") return stopAuto();
+    const groups = (stateRef.current?.groups ?? []).filter((group) => plan.groupIds.includes(group.group_id));
+    const failing = groups.filter((group) => groupStatus(stateRef.current, group, "tts") !== "done").map((group) => group.group_id);
+    if (failing.length && plan.retriesLeft > 0) {
+      plan.retriesLeft -= 1;
+      const attempt = AUTO_TTS_RETRIES - plan.retriesLeft;
+      setAuto(`Thử lại TTS cho ${failing.length} nhóm lỗi (lần ${attempt}/${AUTO_TTS_RETRIES})…`);
+      window.setTimeout(() => {
+        if (autoRef.current === plan) void autoStep([{ action: "tts", options: { group_ids: failing } }]);
+      }, AUTO_RETRY_DELAY_MS);
+      return;
+    }
+    const ready = groups.filter((group) => !failing.includes(group.group_id)).map((group) => group.group_id);
+    const failed = failing.length ? `${failing.length} nhóm vẫn lỗi TTS sau ${AUTO_TTS_RETRIES} lần thử lại — hãy sửa chunk lỗi.` : "";
+    if (!plan.video) return stopAuto(failed || "Tự động: đã tạo xong âm thanh.");
+    if (!ready.length) return stopAuto(failed);
+    setAuto(failed ? `Đang dựng video cho ${ready.length} nhóm (${failed})` : "Đang dựng video…");
+    const video = plan.video;
+    window.setTimeout(() => {
+      if (autoRef.current === plan) void autoStep([{ action: "video", options: { group_ids: ready, ...video } }]);
+    }, 300);
+  }, [jobs, runSteps, autoStep, stopAuto]);
   const dismissNotice = useCallback(() => setNotice(""), []);
+  const deleteSession = useCallback(
+    async (id: string, media: boolean) => {
+      await perform(
+        async () => {
+          const result = await api.deleteSession(id, media);
+          if (result.current) {
+            const next = await api.state();
+            setState(next);
+            updateDraft({ ...restoreDraft(next, settings ?? {}, false), screen: "sessions" });
+            dirty.current = false;
+          }
+          setSessions(await api.sessions());
+          const done = media ? `Đã xóa phiên và ${result.deleted.length} mục media.` : "Đã xóa phiên.";
+          setNotice(result.skipped.length ? `${done} Giữ lại ${result.skipped.length} thư mục: ${result.skipped.join("; ")}` : done);
+        },
+      );
+    },
+    [perform, settings],
+  );
   const open = useCallback(
     async (id?: string) => {
       await perform(
@@ -385,10 +476,13 @@ export function useWorkspace(): Workspace {
     connection,
     run,
     runSteps,
+    runAuto,
+    auto,
     chainLeft,
     perform,
     refresh,
     save,
     open,
+    deleteSession,
   };
 }

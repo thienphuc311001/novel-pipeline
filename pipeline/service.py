@@ -229,6 +229,15 @@ class PipelineService:
         self.document, self.ui_state, self.session_id = document, ui, session_id
         return self.snapshot()
 
+    def delete_session(self, session_id, delete_media=False):
+        """Delete a stored session; deleting the open one starts a blank session."""
+        current = session_id == self.session_id
+        protected = [] if current else [self.document]
+        result = self.sessions.delete(session_id, delete_media=delete_media, protected_documents=protected)
+        if current:
+            self.document, self.ui_state, self.session_id = PipelineDocument(), {}, None
+        return {**result, "current": current}
+
     def new_session(self):
         if self.document.original_input_text or self.document.chapter_groups:
             self.save_session()

@@ -127,7 +127,7 @@ def create_app(service=None, *, dist_dir=None):
     application = FastAPI(title="Novel Pipeline", lifespan=lifespan)
     application.add_middleware(
         CORSMiddleware, allow_origins=_DEV_ORIGINS,
-        allow_methods=["GET", "POST", "PUT", "OPTIONS"], allow_headers=["Content-Type"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"], allow_headers=["Content-Type"],
     )
     application.add_middleware(LocalBoundaryMiddleware)
 
@@ -259,6 +259,10 @@ def create_app(service=None, *, dist_dir=None):
     @application.post("/api/sessions/{session_id}/open")
     def open_session(request: Request, session_id: str):
         return manager(request).open_session(session_id)
+
+    @application.delete("/api/sessions/{session_id}")
+    def delete_session(request: Request, session_id: str, media: bool = Query(default=False)):
+        return manager(request).delete_session(session_id, media)
 
     dist = Path(dist_dir) if dist_dir is not None else Path(__file__).resolve().parent.parent / "frontend" / "dist"
 

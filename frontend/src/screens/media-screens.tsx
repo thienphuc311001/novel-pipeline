@@ -5,7 +5,7 @@ import { groupStatus } from "@/lib/pipeline";
 import type { Workspace } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Confirm, Field, GroupInspector, MediaLink } from "@/components/workflow";
+import { Confirm, Field, GroupInspector, MediaLink, Toggle } from "@/components/workflow";
 import { DoneCard, GroupPicker, ImagePick, More, NextButton, PathInput, RunButton, StepPage, selectedIds } from "@/components/wizard";
 
 /** First chapter of the manuscript, ready to copy into an image tool for the thumbnail. */
@@ -57,18 +57,40 @@ export function TtsScreen({ w }: { w: Workspace }) {
   const ready = allDone || (chosen.length > 0 && chosen.every(group => groupStatus(w.state, group, "tts") === "done"));
   const needThumbnail = chosen.some(group => !group.state.thumbnail?.path);
   const image = w.draft.thumbnail.trim();
-  const blocked = !selected.length ? "Chọn ít nhất một nhóm" : needThumbnail && !image ? "Chọn ảnh thumbnail" : undefined;
-  const start = () => void w.runSteps([
-    ...(image ? [{ action: "thumbnail", options: { group_ids: selected, image_path: image } }] : []),
-    { action: "tts", options: { group_ids: selected } },
-  ]);
+  const autoVideo = w.draft.autoVideo;
+  const pictures = { cover_image: w.draft.cover.trim(), qr_image: w.draft.qr.trim() };
+  const blocked = !selected.length ? "Chọn ít nhất một nhóm" : needThumbnail && !image ? "Chọn ảnh thumbnail"
+    : autoVideo && (!pictures.cover_image || !pictures.qr_image) ? "Chọn ảnh bìa và ảnh QR để tự dựng video" : undefined;
+  // Thumbnail → TTS → automatic retries of failed groups → video (when enabled).
+  const start = () => void w.runAuto({ groupIds: selected, thumbnail: image || undefined, video: autoVideo ? pictures : undefined });
+  const failing = groups.filter(group => group.state.failures?.length || groupStatus(w.state, group, "tts") === "error");
   const voice = String(w.settings?.tts_voice ?? "").replace(/^[a-z]{2}-[A-Z]{2}-|Neural$/g, "");
   return (
     <StepPage title="Tạo âm thanh" hint={voice ? `Giọng đọc: ${voice}` : undefined} back="normalize" note={ready ? undefined : blocked}
       primary={ready ? <NextButton to="video" /> : <RunButton w={w} label={`Tạo âm thanh · ${selected.length} nhóm`} disabled={Boolean(blocked)} onClick={start} />}
       secondary={ready ? <Button variant="outline" disabled={w.busy || Boolean(blocked)} onClick={start}>Chạy lại nhóm đã chọn</Button> : undefined}>
       {allDone && <DoneCard title="Tất cả nhóm đã có âm thanh" />}
+      {w.auto && <p role="status" className="warning">{w.auto}</p>}
+      {failing.length > 0 && !w.busy && (
+        <div className="error-box flex flex-wrap items-center justify-between gap-2" role="alert">
+          <span>
+            {failing.length} nhóm lỗi TTS: {failing.map(group => `${group.label} (${group.state.failures?.length ?? 0} chunk)`).join(", ")}.
+            {" "}Sửa từng chunk ở “Tùy chọn nâng cao”.
+          </span>
+          <Button variant="outline" disabled={w.busy || (autoVideo && (!pictures.cover_image || !pictures.qr_image))}
+            onClick={() => void w.runAuto({ groupIds: failing.map(group => group.group_id), video: autoVideo ? pictures : undefined })}>
+            Thử lại nhóm lỗi{autoVideo ? " rồi dựng video" : ""}
+          </Button>
+        </div>
+      )}
       <GroupPicker w={w} stage="tts" />
+      <Toggle label="Tự thử lại chunk lỗi (tối đa 3 lần) rồi tự dựng video" checked={autoVideo} disabled={w.busy} onChange={next => w.setDraft({ autoVideo: next })} />
+      {autoVideo && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <ImagePick label="Ảnh bìa video" w={w} value={w.draft.cover} onChange={cover => w.setDraft({ cover })} />
+          <ImagePick label="Ảnh QR video" w={w} value={w.draft.qr} onChange={qr => w.setDraft({ qr })} />
+        </div>
+      )}
       <FirstChapter w={w} />
       <ImagePick label="Ảnh thumbnail" w={w} value={w.draft.thumbnail} onChange={thumbnail => w.setDraft({ thumbnail })}
         optional={needThumbnail ? undefined : "Không bắt buộc — nhóm đã chọn đều có thumbnail"} />
@@ -100,20 +122,36 @@ function TtsInspector({ w }: { w: Workspace }) {
           </div>
         </div>
         {group.state.last_error && <p role="alert" className="error-box">{group.state.last_error}</p>}
+        {!!group.state.failures?.length && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span className="font-medium text-destructive">{group.state.failures.length} chunk lỗi — bấm từng dòng để sửa</span>
+            <Button variant="outline" disabled={w.busy} onClick={() => {
+              const pictures = { cover_image: w.draft.cover.trim(), qr_image: w.draft.qr.trim() };
+              const video = w.draft.autoVideo && pictures.cover_image && pictures.qr_image ? pictures : undefined;
+              void w.runAuto({ groupIds: [group.group_id], video });
+            }}>Chạy lại nhóm này</Button>
+          </div>
+        )}
         {group.state.failures?.map(failure => {
           const key = `${group.group_id}:${failure.chunk_number}`;
           const text = w.draft.chunkEdits[key] ?? failure.original_text;
           return (
-            <div key={key} className="space-y-3 rounded-lg border border-destructive/30 p-4">
-              <p className="text-sm font-medium">Chunk #{failure.chunk_number} lỗi — <span className="text-destructive">{failure.error_type}: {failure.error_message}</span></p>
+            <details key={key} className="rounded-lg border border-destructive/30 p-3">
+              <summary className="cursor-pointer text-sm font-medium">Chunk #{failure.chunk_number} — <span className="text-destructive">{failure.error_type}: {failure.error_message}</span></summary>
+              <div className="mt-3 space-y-3">
               <Field label="Sửa văn bản chunk" hint="Lưu rồi chạy lại để tạo lại chunk này.">{id => (
                 <Textarea id={id} value={text} disabled={w.busy} onChange={event => w.setDraft({ chunkEdits: { ...w.draft.chunkEdits, [key]: event.target.value } })} />
               )}</Field>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" disabled={w.busy || !text.trim()} onClick={() => void w.run("edit_chunk", { group_id: group.group_id, order: failure.chunk_number, text })}>Lưu chunk</Button>
-                <Button variant="outline" disabled={w.busy} onClick={() => void w.run("tts", { group_ids: [group.group_id] })}>Chạy lại nhóm này</Button>
+                <Button variant="outline" disabled={w.busy || !text.trim()} onClick={() => {
+                  const options = { group_id: group.group_id, order: failure.chunk_number, text };
+                  const pictures = { cover_image: w.draft.cover.trim(), qr_image: w.draft.qr.trim() };
+                  const video = w.draft.autoVideo && pictures.cover_image && pictures.qr_image ? pictures : undefined;
+                  void w.runAuto({ groupIds: [group.group_id], first: { action: "edit_chunk", options }, video });
+                }}>Lưu & chạy lại chunk</Button>
               </div>
-            </div>
+              </div>
+            </details>
           );
         })}
         {group.state.tts_plan?.chunks && (
